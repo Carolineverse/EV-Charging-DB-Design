@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import column, func, select
 from sqlalchemy.orm import Session
 
 from evplatform.models import ChargingOrder
@@ -22,6 +22,7 @@ def list_orders_page(
     page: int = 1,
     page_size: int = 20,
     user_id: str | None = None,
+    personal_only: bool = False,
 ) -> OrderPage:
     """Return a stable, one-based page of orders, optionally scoped to a user."""
     if page < 1:
@@ -32,6 +33,10 @@ def list_orders_page(
     criteria = []
     if user_id is not None:
         criteria.append(ChargingOrder.user_id == user_id)
+    if personal_only:
+        if user_id is None:
+            raise ValueError("Personal orders require a user_id")
+        criteria.append(column("order_type") == "PERSONAL")
 
     count_statement = select(func.count()).select_from(ChargingOrder)
     statement = select(ChargingOrder)

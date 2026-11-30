@@ -142,3 +142,92 @@ def list_stations_page(
         size=size,
         total=int(total),
     )
+
+
+def list_scoped_stations_page(
+    session: Session,
+    *,
+    account_id: int,
+    permission_code: str = "STATION_VIEW",
+    keyword: Optional[str] = None,
+    status: Optional[str] = None,
+    page: int = 1,
+    size: int = 20,
+) -> StationPage:
+    from evplatform.services import station_access_condition
+
+    if page < 1:
+        raise ValueError("page must be >= 1.")
+    if size < 1 or size > 100:
+        raise ValueError("size must be between 1 and 100.")
+    if status is not None and status not in {"OPERATING", "SUSPENDED", "CLOSED"}:
+        raise ValueError("Unsupported station status.")
+    keyword = keyword.strip() if keyword else None
+    filters = [station_access_condition()]
+    params = {"account_id": account_id, "permission_code": permission_code}
+    if keyword:
+        filters.append("(s.station_id LIKE :keyword OR s.station_name LIKE :keyword OR s.address LIKE :keyword)")
+        params["keyword"] = f"%{keyword}%"
+    if status:
+        filters.append("s.status = :status")
+        params["status"] = status
+    where = " AND ".join(filters)
+    total = session.execute(
+        text(f"SELECT COUNT(*) FROM dbo.ChargingStation AS s WHERE {where}"),
+        params,
+    ).scalar_one()
+    rows = session.execute(
+        text(f"""
+            SELECT s.station_id, s.station_name, s.address, s.business_hours, s.status,
+                   op.operator_id, op.operator_name,
+                   COALESCE(v.pile_count, 0) AS pile_count,
+                   COALESCE(v.gun_count, 0) AS gun_count,
+                   COALESCE(v.idle_gun_count, 0) AS idle_gun_count,
+                   COALESCE(v.fault_gun_count, 0) AS fault_gun_count
+            FROM dbo.ChargingStation AS s
+            JOIN dbo.Operator AS op ON op.operator_id = s.operator_id
+            LEFT JOIN dbo.v_A1StationDeviceOverview AS v ON v.station_id = s.station_id
+            WHERE {where}
+            ORDER BY s.station_id
+            OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY
+        """),
+        {**params, "offset": (page - 1) * size, "size": size},
+    ).mappings().all()
+    return StationPage(items=[dict(row) for row in rows], page=page, size=size, total=int(total))
+
+
+def list_scoped_devices_page(
+    session: Session,
+    *,
+    account_id: int,
+    keyword: str | None = None,
+    page: int = 1,
+    size: int = 20,
+) -> StationPage:
+    from evplatform.services import station_access_condition
+
+    params = {"account_id": account_id, "permission_code": "DEVICE_VIEW"}
+    where = station_access_condition()
+    if keyword and keyword.strip():
+        params["keyword"] = f"%{keyword.strip()}%"
+        where += """
+            AND (s.station_name LIKE :keyword OR s.station_id LIKE :keyword
+                 OR v.pile_id LIKE :keyword OR v.gun_id LIKE :keyword)
+        """
+    source = f"""
+        FROM dbo.v_A1GunPileAvailability AS v
+        JOIN dbo.ChargingStation AS s ON s.station_id = v.station_id
+        WHERE {where}
+    """
+    total = session.execute(text(f"SELECT COUNT(*) {source}"), params).scalar_one()
+    rows = session.execute(
+        text(f"""
+            SELECT v.station_id, v.station_name, v.pile_id, v.pile_status,
+                   v.last_heartbeat_at, v.gun_id, v.gun_status, v.gun_last_reported_at
+            {source}
+            ORDER BY v.station_id, v.pile_id, v.gun_id
+            OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY
+        """),
+        {**params, "offset": (page - 1) * size, "size": size},
+    ).mappings().all()
+    return StationPage(items=[dict(row) for row in rows], page=page, size=size, total=int(total))

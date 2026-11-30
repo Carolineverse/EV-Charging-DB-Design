@@ -177,6 +177,21 @@ def filter_by_scope(account_id, scope, *, permission_code=None):
         ).scalars())
 
 
+def station_access_condition() -> str:
+    """Return an SQL predicate that authorizes the outer ChargingStation alias s."""
+    scopes = " OR ".join(
+        f"(rp.data_scope = '{scope}' AND ({predicate}))"
+        for scope, predicate in _STATION_SCOPE.items()
+    )
+    return f"""
+        EXISTS (
+            SELECT 1 {_ACTIVE_GRANT}
+              AND p.permission_code = :permission_code
+              AND ({scopes})
+        )
+    """
+
+
 def settle_ledger(settlement_id):
     with SessionLocal() as s:
         row = s.execute(text(

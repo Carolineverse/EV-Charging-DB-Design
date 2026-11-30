@@ -1,0 +1,142 @@
+from evplatform.web.access import AccountContext
+
+
+_MENU_GROUPS = (
+    {
+        "group": "工作台",
+        "items": (
+            {"key": "admin-dashboard", "label": "运营总览", "permission": "KPI_VIEW", "roles": ("R01",), "path": "/dashboard", "implemented": True},
+            {"key": "engineer-dashboard", "label": "运维总览", "permission": "DEVICE_VIEW", "roles": ("R02",), "path": "/dashboard", "implemented": True},
+            {"key": "service-dashboard", "label": "我的待办", "permission": "ORDER_VIEW", "roles": ("R03",), "path": "/dashboard", "implemented": True},
+            {"key": "personal-dashboard", "label": "个人充电概览", "permission": "STATION_VIEW", "roles": ("R04",), "path": "/dashboard", "implemented": True},
+            {"key": "enterprise-dashboard", "label": "企业运营总览", "permission": "FLEET_ORDER_VIEW", "roles": ("R05",), "path": "/dashboard", "implemented": True},
+        ),
+    },
+    {
+        "group": "网络运营",
+        "items": (
+            {"key": "stations", "label": "场站管理", "permission": "STATION_VIEW", "roles": ("R01",), "path": "/stations", "implemented": True, "actions": ("STATION_MANAGE",)},
+            {"key": "public-stations", "label": "找充电站", "permission": "STATION_VIEW", "roles": ("R04", "R05"), "path": "/stations", "implemented": True},
+            {"key": "devices", "label": "设备信息", "permission": "DEVICE_VIEW", "actions": ("DEVICE_MANAGE",), "path": "/devices", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
+            {"key": "operators", "label": "运营商管理", "permission": "OPERATOR_MANAGE"},
+            {"key": "device-change-apply", "label": "设备变更申请", "permission": "DEVICE_CHANGE_APPLY", "actions": ("DEVICE_ACCEPTANCE",)},
+            {"key": "device-change-review", "label": "设备变更审批", "permission": "DEVICE_CHANGE_REVIEW"},
+        ),
+    },
+    {
+        "group": "运营配置",
+        "items": (
+            {"key": "tariffs", "label": "计费规则", "permission": "TARIFF_MANAGE"},
+            {"key": "promotion-review", "label": "活动审核", "permission": "PROMOTION_REVIEW"},
+            {"key": "promotion-create", "label": "创建活动", "permission": "PROMOTION_CREATE"},
+            {"key": "promotion-issue", "label": "发放优惠券", "permission": "PROMOTION_ISSUE"},
+            {"key": "price-adjustments", "label": "价格调整审批", "permission": "PRICE_ADJUST_APPROVE"},
+        ),
+    },
+    {
+        "group": "设备运维",
+        "items": (
+            {"key": "monitoring", "label": "设备运行数据", "permission": "MONITORING_VIEW"},
+            {"key": "alarms", "label": "待处理告警", "permission": "ALARM_VIEW", "actions": ("ALARM_HANDLE", "ALARM_CREATE_MANUAL"), "path": "/alarms", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
+            {"key": "workorders", "label": "维修工单", "permission": "WORKORDER_VIEW", "actions": ("WORKORDER_ACCEPT", "WORKORDER_UPDATE", "WORKORDER_URGE", "WORKORDER_REASSIGN")},
+            {"key": "inspections", "label": "巡检与备件记录", "permission": "INSPECTION_RECORD", "actions": ("PARTS_REPLACEMENT_RECORD",)},
+            {"key": "staff-stations", "label": "员工场站分配", "permission": "STAFF_STATION_MANAGE"},
+            {"key": "duty", "label": "工程师值班", "permission": "DUTY_MANAGE"},
+            {"key": "assignments", "label": "业务事项分派", "permission": "ASSIGNMENT_MANAGE"},
+        ),
+    },
+    {
+        "group": "客户服务",
+        "items": (
+            {"key": "customers", "label": "客户档案", "permission": "CUSTOMER_PROFILE_MANAGE"},
+            {"key": "feedback-handle", "label": "客户反馈处理", "permission": "FEEDBACK_HANDLE"},
+            {"key": "feedback-self", "label": "服务反馈", "permission": "FEEDBACK_VIEW", "actions": ("FAULT_REPORT", "SERVICE_REVIEW", "COMPLAINT_SUBMIT")},
+        ),
+    },
+    {
+        "group": "订单与充电",
+        "items": (
+            {"key": "orders", "label": "充电订单", "permission": "ORDER_VIEW", "actions": ("CHARGING_EXCEPTION_HANDLE",), "path": "/orders", "ready_scopes": {"R04": "SELF"}},
+            {"key": "refunds", "label": "退款处理", "permission": "REFUND_HANDLE"},
+            {"key": "charging-start", "label": "启动充电", "permission": "CHARGING_START"},
+            {"key": "charging-progress", "label": "当前充电进度", "permission": "CHARGING_PROGRESS_VIEW", "actions": ("CHARGING_STOP",)},
+            {"key": "payments", "label": "支付记录", "permission": "PAYMENT_EXECUTE"},
+        ),
+    },
+    {
+        "group": "财务结算",
+        "items": (
+            {"key": "settlements", "label": "结算数据", "permission": "SETTLEMENT_VIEW", "actions": ("SETTLEMENT_GENERATE", "OPERATOR_CONFIRM_FOLLOW"), "path": "/settlements", "ready_scopes": {"R01": "ALL"}},
+            {"key": "settlement-approvals", "label": "结算审批", "permission": "SETTLEMENT_ADJUST_APPROVE", "actions": ("SETTLEMENT_CONFIRM",)},
+            {"key": "differences", "label": "对账差异处理", "permission": "RECONCILIATION_HANDLE"},
+            {"key": "invoices", "label": "发票开具与红冲", "permission": "INVOICE_ISSUE", "actions": ("INVOICE_RED_FLUSH",)},
+            {"key": "red-approvals", "label": "发票红冲审批", "permission": "INVOICE_RED_APPROVE"},
+        ),
+    },
+    {
+        "group": "个人服务",
+        "items": (
+            {"key": "vehicles", "label": "我的车辆", "permission": "VEHICLE_MANAGE_SELF"},
+            {"key": "wallet", "label": "账户余额", "permission": "BALANCE_VIEW", "actions": ("WALLET_RECHARGE",), "path": "/wallet", "ready_scopes": {"R04": "SELF"}},
+            {"key": "personal-invoice-apply", "label": "个人发票申请", "permission": "INVOICE_APPLY"},
+        ),
+    },
+    {
+        "group": "企业服务",
+        "items": (
+            {"key": "enterprise-cards", "label": "企业卡管理", "permission": "ENTERPRISE_CARD_MANAGE"},
+            {"key": "vehicle-bindings", "label": "车辆绑定", "permission": "VEHICLE_BIND"},
+            {"key": "drivers", "label": "车队成员管理", "permission": "DRIVER_MANAGE"},
+            {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE"},
+            {"key": "fleet-orders", "label": "车队订单明细", "permission": "FLEET_ORDER_VIEW", "path": "/fleet-orders", "ready_scopes": {"R05": "ENTERPRISE"}},
+            {"key": "monthly-bills", "label": "企业月结账单", "permission": "MONTHLY_BILL_VIEW", "actions": ("ENTERPRISE_BILL_CONFIRM", "ENTERPRISE_PAYMENT_SUBMIT"), "path": "/monthly-bills", "ready_scopes": {"R05": "ENTERPRISE"}},
+            {"key": "enterprise-services", "label": "企业服务申请", "permission": "CORPORATE_SETTLEMENT_APPLY", "actions": ("ENTERPRISE_PRICE_APPLY",)},
+            {"key": "enterprise-bill-handle", "label": "企业月结办理", "permission": "ENTERPRISE_BILL_HANDLE"},
+            {"key": "invoice-appeals", "label": "个人发票申诉", "permission": "INVOICE_APPEAL_HANDLE"},
+            {"key": "personal-invoice-handle", "label": "个人发票办理", "permission": "PERSONAL_INVOICE_HANDLE"},
+        ),
+    },
+    {
+        "group": "系统管理",
+        "items": (
+            {"key": "roles", "label": "角色权限配置", "permission": "ROLE_GRANT"},
+            {"key": "sensitive-export", "label": "敏感数据导出", "permission": "SENSITIVE_EXPORT"},
+        ),
+    },
+    {
+        "group": "消息中心",
+        "items": (
+            {"key": "notifications", "label": "我的通知", "permission": "NOTIFICATION_VIEW", "path": "/notifications", "implemented": True},
+        ),
+    },
+)
+
+
+def build_navigation(account: AccountContext) -> list[dict]:
+    groups = []
+    for group in _MENU_GROUPS:
+        items = []
+        for item in group["items"]:
+            roles = item.get("roles")
+            if roles and account.role_code not in roles:
+                continue
+            if not account.has_permission(item["permission"]):
+                continue
+            scope = account.scope_for(item["permission"])
+            ready_scope = item.get("ready_scopes", {}).get(account.role_code)
+            implemented = item.get("implemented", False) or (ready_scope is not None and scope == ready_scope)
+            path = item["path"] if implemented else f"/modules/{item['key']}"
+            items.append({
+                "key": item["key"],
+                "label": item["label"],
+                "path": f"/{account.portal}{path}",
+                "permission_code": item["permission"],
+                "data_scope": scope,
+                "implemented": implemented,
+                "action_permissions": [
+                    code for code in item.get("actions", ()) if account.has_permission(code)
+                ],
+            })
+        if items:
+            groups.append({"group": group["group"], "items": items})
+    return groups

@@ -1,0 +1,36 @@
+import os
+import secrets
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from evplatform.db import SessionLocal
+from evplatform.web.routes import router
+from evplatform.web.security import TokenService
+
+
+def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) -> FastAPI:
+    app = FastAPI(
+        title="新能源汽车充电桩运营服务平台 API",
+        version="0.1.0",
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+    )
+    origins = os.environ.get(
+        "EV_WEB_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[origin.strip() for origin in origins if origin.strip()],
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+    app.state.session_factory = session_factory
+    app.state.token_service = TokenService(auth_secret or os.environ.get("EV_AUTH_SECRET") or secrets.token_bytes(48))
+    app.include_router(router)
+    return app
+
+
+app = create_app()

@@ -37,7 +37,7 @@
 │  ├─ seed/         种子：r_base 50 51 60 c_base_integration d_base 70 + 独立安装用三份
 │  ├─ queries/      查询：Q01 Q02 Q03 q04 q05 + 合订稿
 │  └─ acceptance/   验收：01 基线导出 02 联调验收 03 基线差集
-├─ src/evplatform/  Python 持久层（13 个模块）
+├─ src/evplatform/  Python 持久层与 FastAPI Web 应用层
 ├─ tests/           pytest 用例 + 25 个 SQL 回归脚本
 ├─ docs/（仓库根）  安全策略、脱敏加密、备份恢复、联调验收、查询执行计划
 └─ scripts/（仓库根）执行计划采集、隔离备份恢复演练脚本
@@ -171,7 +171,7 @@ Get-ChildItem tests -Filter "test_*.sql" | ForEach-Object {
 
 ---
 
-## 六、Python 持久层（`src/evplatform/`）
+## 六、Python 持久层与 Web 应用层（`src/evplatform/`）
 
 | 模块 | 职责 |
 |---|---|
@@ -187,6 +187,8 @@ Get-ChildItem tests -Filter "test_*.sql" | ForEach-Object {
 | `masking.py` | `mask_phone` / `mask_plate` 展示脱敏 |
 | `stations.py` | A1 业务：`update_device_status`（封装 `usp_A1_UpdateDeviceStatus`）+ `list_stations_page` 场站分页 |
 | `enterprise.py` | A2 企业客户：开卡 / 绑定车辆 / 设置额度 / 申请对公结算或专属价格 / 车队明细分页 / 企业订单结清 / 优惠券适用判定 |
+| `notifications.py` | 本人通知稳定分页，仅按当前 `account_id` 查询 |
+| `web/` | FastAPI 登录、Bearer 会话、账号上下文、动态菜单、API 授权及只读路由 |
 
 ---
 
@@ -233,7 +235,38 @@ Get-ChildItem tests -Filter "test_*.sql" | ForEach-Object {
 
 ---
 
-## 十、与 D 线独立安装的区别
+## 十、FastAPI 与 Vue 前端（新分支）
+
+Web 应用包含认证、三类门户、五套角色工作台和 A1、A2、B、C、D 的首批只读页面。菜单由后端根据 `SysPermission` / `RolePermission` 生成。业务查询同时检查对应授权和数据范围。阶段验收及剩余决策见 [Web 阶段验收](../docs/web-acceptance.md)。
+
+### 启动 API
+
+在 `04_SQL脚本与数据库实施` 目录执行：
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:PYTHONPATH = "$PWD\src"
+$env:EV_DB_ODBC = "DRIVER={ODBC Driver 18 for SQL Server};SERVER=.\SQLEXPRESS;DATABASE=EV_B_TEST;Trusted_Connection=yes;TrustServerCertificate=yes"
+$env:EV_AUTH_SECRET = (.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))")
+.\.venv\Scripts\python.exe -m uvicorn evplatform.web.app:app --reload
+```
+
+API 文档位于 `http://127.0.0.1:8000/api/docs`。未设置 `EV_AUTH_SECRET` 时仅适合本机临时运行：进程使用随机密钥，重启后旧令牌失效。
+
+### 启动前端
+
+```powershell
+cd ..\frontend
+npm ci
+npm run dev
+```
+
+访问 `http://127.0.0.1:5173`。登录账号沿用 `SysAccount` 中的现有账号及密码；本工程不初始化或重置密码。前端把令牌保存到 `sessionStorage`，退出时清除浏览器中的令牌。当前会话是 30 分钟固定有效期，不是无操作滑动超时，也没有数据库端令牌撤销。
+
+---
+
+## 十一、与 D 线独立安装的区别
 
 | 入口 | 用途 | 规模（实测） | 种子 |
 |---|---|---|---|

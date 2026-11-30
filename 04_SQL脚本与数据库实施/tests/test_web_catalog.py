@@ -1,0 +1,81 @@
+import re
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from evplatform.web.access import AccountContext, PermissionGrant
+from evplatform.web.catalog import _MENU_GROUPS, build_navigation
+
+
+@pytest.fixture(autouse=True)
+def guard_test_db():
+    pass
+
+
+def account(role_code: str, codes: set[str]) -> AccountContext:
+    role_id = int(role_code[-2:])
+    return AccountContext(
+        account_id=role_id,
+        username=role_code.lower(),
+        role_id=role_id,
+        role_code=role_code,
+        role_name=role_code,
+        subject_type={"R01": "STAFF", "R02": "STAFF", "R03": "STAFF", "R04": "PERSONAL", "R05": "ENTERPRISE"}[role_code],
+        display_name=role_code,
+        staff_id=None,
+        user_id="U01" if role_code == "R04" else None,
+        enterprise_id="E01" if role_code == "R05" else None,
+        permissions=tuple(
+            PermissionGrant(code, code, code[:2], "VIEW", "ALL") for code in sorted(codes)
+        ),
+    )
+
+
+def seed_codes() -> set[str]:
+    seed = (Path(__file__).parents[1] / "sql" / "seed" / "r_base.sql").read_text(encoding="utf-8")
+    section = seed.split("INSERT INTO @PermissionSeed", 1)[1].split("UPDATE p SET", 1)[0]
+    return set(re.findall(r"^\s*\('([A-Z_]+)'", section, re.MULTILINE))
+
+
+def test_catalog_covers_the_real_permission_dictionary():
+    catalog_codes = {
+        code
+        for group in _MENU_GROUPS
+        for item in group["items"]
+        for code in (item["permission"], *item.get("actions", ()))
+    }
+    assert len(seed_codes()) == 70
+    assert catalog_codes == seed_codes()
+
+
+def test_navigation_only_returns_granted_role_pages():
+    r01 = build_navigation(account("R01", {"KPI_VIEW", "STATION_VIEW", "STATION_MANAGE", "NOTIFICATION_VIEW"}))
+    r04 = build_navigation(account("R04", {"STATION_VIEW", "NOTIFICATION_VIEW"}))
+    r01_items = [item for group in r01 for item in group["items"]]
+    r04_items = [item for group in r04 for item in group["items"]]
+    assert {item["label"] for item in r01_items} == {"运营总览", "场站管理", "我的通知"}
+    assert {item["label"] for item in r04_items} == {"个人充电概览", "找充电站", "我的通知"}
+    assert r01_items[1]["action_permissions"] == ["STATION_MANAGE"]
+    assert all(not item["path"].endswith("/modules/roles") for item in r01_items + r04_items)
+
+
+def test_navigation_covers_all_seeded_grants_and_preserves_data_scopes():
+    seed = (Path(__file__).parents[1] / "sql" / "seed" / "r_base.sql").read_text(encoding="utf-8")
+    section = seed.split("INSERT INTO @GrantSeed", 1)[1].split("UPDATE dbo.SysPermission", 1)[0]
+    rows = re.findall(r"\('(R0[1-5])', '([A-Z_]+)', '([A-Z]+)'\)", section)
+    assert len(rows) == 84
+    for role, expected_count in {"R01": 24, "R02": 12, "R03": 21, "R04": 15, "R05": 12}.items():
+        grants = {code: scope for r, code, scope in rows if r == role}
+        assert len(grants) == expected_count
+        principal = replace(account(role, set()), permissions=tuple(
+            PermissionGrant(code, code, "", "", scope) for code, scope in grants.items()
+        ))
+        items = [item for group in build_navigation(principal) for item in group["items"]]
+        visible_codes = {
+            code for item in items for code in (item["permission_code"], *item["action_permissions"])
+        }
+        assert visible_codes == grants.keys()
+        assert all(item["data_scope"] == grants[item["permission_code"]] for item in items)
+        assert all(item["path"].startswith(f"/{principal.portal}/") for item in items)
+        assert all(item["key"] != "devices" or item["implemented"] == (role != "R03") for item in items)
