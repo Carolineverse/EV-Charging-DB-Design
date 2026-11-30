@@ -1,10 +1,22 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { portalBase, portalRedirect } from '../access'
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: typeof window === 'undefined' ? createMemoryHistory() : createWebHistory(),
   routes: [
+    {
+      path: '/',
+      component: { render: () => null },
+    },
+    {
+      path: '/:legacy(dashboard|stations|notifications)',
+      component: { render: () => null },
+    },
+    {
+      path: '/modules/:key',
+      component: { render: () => null },
+    },
     {
       path: '/login',
       component: () => import('../views/LoginView.vue'),

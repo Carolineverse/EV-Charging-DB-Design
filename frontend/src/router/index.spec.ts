@@ -1,0 +1,45 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const auth = vi.hoisted(() => ({
+  token: null as string | null,
+  loaded: true,
+  user: null as { role_code: 'R01' | 'R02' | 'R03' | 'R04' | 'R05' } | null,
+  groups: [] as { group: string; items: { path: string }[] }[],
+  moduleFor: () => undefined,
+}))
+vi.mock('../stores/auth', () => ({ useAuthStore: () => auth }))
+import router from './index'
+
+beforeEach(() => {
+  vi.stubGlobal('document', { title: '' })
+  auth.token = null
+  auth.user = null
+  auth.groups = []
+})
+
+describe('application entry routing', () => {
+  it('keeps the root and legacy entry points out of the 404 catch-all', () => {
+    for (const path of ['/', '/dashboard', '/stations', '/notifications', '/modules/orders']) {
+      const route = router.resolve(path)
+      expect(route.matched[0]?.redirect).toBeUndefined()
+    }
+    expect(router.resolve('/missing-page').matched[0]?.redirect).toBe('/404')
+  })
+
+  it('takes a signed-out visitor from root to login', async () => {
+    await router.push('/')
+    expect(router.currentRoute.value.path).toBe('/login')
+  })
+
+  it.each([
+    ['R01', 'admin'], ['R02', 'engineer'], ['R03', 'service'],
+    ['R04', 'driver'], ['R05', 'enterprise'],
+  ] as const)('takes %s from root to its dashboard', async (role, prefix) => {
+    auth.token = 'test-token'
+    auth.user = { role_code: role }
+    auth.groups = [{ group: '工作台', items: [{ path: `/${prefix}/dashboard` }] }]
+    await router.push('/404')
+    await router.push('/')
+    expect(router.currentRoute.value.path).toBe(`/${prefix}/dashboard`)
+  })
+})
