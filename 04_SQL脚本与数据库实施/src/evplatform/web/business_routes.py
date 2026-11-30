@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from decimal import Decimal
 
 from evplatform.enterprise import open_enterprise_card
 from evplatform.services import log_operation
@@ -44,7 +45,7 @@ def order_detail(
         )"""
     order = session.execute(text(f"""
         SELECT CONVERT(varchar(20),o.order_id) order_id, o.gun_id, o.status, o.start_time, o.end_time,
-               o.energy_kwh, o.gross_amount, o.discount_amount, o.paid_amount, o.priced_at
+               o.energy_kwh, o.gross_amount, o.minimum_adjustment, o.discount_amount, o.paid_amount, o.priced_at
         FROM dbo.ChargingOrder o WHERE o.order_id=:id AND {condition}
     """), {"id": order_id, "user": account.user_id, "account": account.account_id}).mappings().one_or_none()
     if order is None:
@@ -54,7 +55,9 @@ def order_detail(
                electricity_price, service_price, electricity_amount, service_amount_after_free
         FROM dbo.v_BOrderFeeSegments WHERE order_id=:id ORDER BY segment_start
     """), {"id": order_id}).mappings().all()
-    return {"order": dict(order), "segments": [dict(r) for r in rows]}
+    def values(row):
+        return {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items()}
+    return {"order": values(order), "segments": [values(r) for r in rows]}
 
 
 @router.post("/enterprise/monthly-bills/{bill_id}/confirm")

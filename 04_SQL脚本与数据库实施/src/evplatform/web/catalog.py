@@ -58,8 +58,8 @@ _MENU_GROUPS = (
         "items": (
             {"key": "orders", "label": "充电订单", "permission": "ORDER_VIEW", "actions": ("CHARGING_EXCEPTION_HANDLE",), "path": "/orders", "ready_scopes": {"R04": "SELF", "R03": "ASSIGNED"}},
             {"key": "refunds", "label": "退款处理", "permission": "REFUND_HANDLE"},
-            {"key": "charging-start", "label": "启动充电", "permission": "CHARGING_START"},
-            {"key": "charging-progress", "label": "当前充电进度", "permission": "CHARGING_PROGRESS_VIEW", "actions": ("CHARGING_STOP",)},
+            {"key": "charging-start", "label": "课程模拟充电", "permission": "CHARGING_START", "path": "/charging/start", "ready_scopes": {"R04": "SELF"}},
+            {"key": "charging-progress", "label": "当前充电进度", "permission": "CHARGING_PROGRESS_VIEW", "actions": ("CHARGING_STOP",), "path": "/charging/current", "ready_scopes": {"R04": "SELF"}},
             {"key": "payments", "label": "支付记录", "permission": "PAYMENT_EXECUTE"},
         ),
     },

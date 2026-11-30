@@ -1,5 +1,6 @@
 export const statusLabels: Record<string, string> = {
   CREATED: '已创建', CHARGING: '充电中', ENDED: '已结束', PRICED: '已核价',
+  PENDING_PAYMENT: '待支付',
   PAID: '已结清', CANCELLED: '已取消', ABNORMAL: '异常',
   PENDING: '待处理', PENDING_VERIFY: '待核验', PROCESSING: '处理中',
   PENDING_REVIEW: '待复核', RECOVERED: '已恢复', CLOSED_UNCONFIRMED: '未确认关闭',

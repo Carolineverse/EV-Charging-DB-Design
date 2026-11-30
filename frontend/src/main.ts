@@ -2,7 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import {
   ElAlert, ElButton, ElDescriptions, ElEmpty, ElInput, ElLoading, ElMenu,
-  ElPagination, ElSelect, ElTable, ElTag,
+  ElPagination, ElRadio, ElSelect, ElTable, ElTag,
 } from 'element-plus'
 import 'element-plus/dist/index.css'
 import './styles.css'
@@ -21,7 +21,7 @@ window.addEventListener('ev-session-expired', () => {
 })
 for (const component of [
   ElAlert, ElButton, ElDescriptions, ElEmpty, ElInput, ElLoading, ElMenu,
-  ElPagination, ElSelect, ElTable, ElTag,
+  ElPagination, ElRadio, ElSelect, ElTable, ElTag,
 ]) {
   app.use(component)
 }

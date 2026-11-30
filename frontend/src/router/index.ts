@@ -1,6 +1,6 @@
 import { createMemoryHistory, createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { portalBase, portalRedirect } from '../access'
+import { canOpenPath, portalBase, portalRedirect } from '../access'
 
 const router = createRouter({
   history: typeof window === 'undefined' ? createMemoryHistory() : createWebHistory(),
@@ -35,6 +35,9 @@ const router = createRouter({
         { path: 'fleet-orders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'fleetOrders' }, meta: { title: '车队订单明细' } },
         { path: 'monthly-bills', component: () => import('../views/BusinessListView.vue'), props: { kind: 'monthlyBills' }, meta: { title: '企业月结账单' } },
         { path: 'orders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'orders' }, meta: { title: '我的充电订单' } },
+        { path: 'orders/:id(\\d+)', component: () => import('../views/OrderDetailView.vue'), meta: { title: '订单详情', parentPage: 'orders' } },
+        { path: 'charging/start', component: () => import('../views/ChargingView.vue'), meta: { title: '开始充电' } },
+        { path: 'charging/:id', component: () => import('../views/ChargingView.vue'), meta: { title: '充电进度', parentPage: 'charging/current' } },
         { path: 'alarms', component: () => import('../views/BusinessListView.vue'), props: { kind: 'alarms' }, meta: { title: '待处理告警' } },
         { path: 'settlements', component: () => import('../views/BusinessListView.vue'), props: { kind: 'settlements' }, meta: { title: '结算台账' } },
         { path: 'enterprise-cards', component: () => import('../views/BusinessListView.vue'), props: { kind: 'cards' }, meta: { title: '企业卡管理' } },
@@ -73,7 +76,9 @@ router.beforeEach(async (to) => {
   }
   if (!auth.user) return '/login'
   const redirect = portalRedirect(portalBase(auth.user.role_code), auth.groups, {
-    path: to.path, fullPath: to.fullPath, portal: to.params.portal, accountHome: to.meta.accountHome,
+    path: to.path, fullPath: to.fullPath, portal: to.params.portal,
+    accountHome: to.meta.accountHome || (typeof to.meta.parentPage === 'string'
+      && canOpenPath(auth.groups, `/${portalBase(auth.user.role_code)}/${to.meta.parentPage}`)),
   })
   if (redirect) return redirect
   document.title = `${String(to.meta.title ?? auth.moduleFor(String(to.params.key ?? ''))?.label ?? '工作台')} · 充电运营服务平台`

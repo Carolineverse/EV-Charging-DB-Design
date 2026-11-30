@@ -5,13 +5,15 @@ import type { Page } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { displayCell } from '../status'
 import { ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
+import { portalBase } from '../access'
 
 const props = defineProps<{ kind: 'devices' | 'fleetOrders' | 'monthlyBills' | 'orders' | 'alarms' | 'settlements' | 'cards' | 'workorders' }>()
 const auth = useAuthStore()
+const router = useRouter()
 const cardNumber = ref('')
 const saving = ref(false)
 const success = ref('')
-const orderDetail = ref<{ order: Record<string, Cell>; segments: Record<string, Cell>[] } | null>(null)
 type Cell = string | number | null
 type Column = { key: string; label: string; values?: Record<string, string> }
 
@@ -190,9 +192,7 @@ async function confirmBill(row: Record<string, Cell>) {
   finally { saving.value = false }
 }
 async function showOrder(id: string) {
-  error.value = ''
-  try { orderDetail.value = await request(`/api/orders/${id}`) }
-  catch (reason) { error.value = reason instanceof Error ? reason.message : '订单详情加载失败' }
+  await router.push(`/${portalBase(auth.user!.role_code)}/orders/${id}`)
 }
 </script>
 
@@ -225,14 +225,5 @@ async function showOrder(id: string) {
       :disabled="loading" :total="result.total" :page-size="result.size" :current-page="result.page"
       @current-change="load"
     />
-    <section v-if="orderDetail" class="order-detail">
-      <div class="panel-heading"><h3>订单 {{ orderDetail.order.order_id }} 的费用明细</h3><el-button @click="orderDetail = null">收起</el-button></div>
-      <p>充电量 {{ orderDetail.order.energy_kwh ?? '—' }} kWh · 核价金额 {{ orderDetail.order.gross_amount ?? '—' }} 元 · 已付金额 {{ orderDetail.order.paid_amount ?? '—' }} 元</p>
-      <el-table :data="orderDetail.segments" :empty-text="orderDetail.order.priced_at ? '该订单暂无分段记录' : '订单尚未完成核价'">
-        <el-table-column prop="period_type" label="时段" /><el-table-column prop="segment_start" label="开始时间" min-width="180" />
-        <el-table-column prop="segment_end" label="结束时间" min-width="180" /><el-table-column prop="segment_energy_kwh" label="电量 / kWh" />
-        <el-table-column prop="electricity_amount" label="电费 / 元" /><el-table-column prop="service_amount_after_free" label="服务费 / 元" />
-      </el-table>
-    </section>
   </section>
 </template>

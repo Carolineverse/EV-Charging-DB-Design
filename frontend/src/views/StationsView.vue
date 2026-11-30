@@ -119,6 +119,9 @@ onMounted(load)
         <el-table-column prop="gun_id" label="充电枪" /><el-table-column prop="pile_id" label="充电桩" />
         <el-table-column prop="gun_type" label="类型"><template #default="{ row }">{{ displayCell(row.gun_type, 'gun_type') }}</template></el-table-column><el-table-column prop="max_output_power_kw" label="最大功率 / kW" />
         <el-table-column prop="status" label="当前状态"><template #default="{ row }">{{ displayCell(row.status, 'status') }}</template></el-table-column>
+        <el-table-column v-if="auth.hasPermission('CHARGING_START')" label="充电" width="140">
+          <template #default="{ row }"><router-link v-if="row.gun_id.startsWith('QH_SIM_') && row.status === 'IDLE'" :to="{ path:'/driver/charging/start', query:{ gun:row.gun_id } }" class="text-link">课程模拟充电</router-link></template>
+        </el-table-column>
       </el-table>
     </section>
   </div>
