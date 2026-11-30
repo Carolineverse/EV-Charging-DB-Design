@@ -1,0 +1,82 @@
+﻿页面ID,页面名称,建议路由,当前路由,角色,权限说明,数据范围,查询API,写入API,实际数据对象,状态,测试,备注
+P00,登录页,/login,/login,五角色,各卡片分别校验,SELF, GET /api/v1/auth/me,POST /api/v1/auth/login,SysAccount;SysRole;RolePermission;SysPermission,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+P01,403 无权限页,/403,/403,五角色,各卡片分别校验,SELF,,,—,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+P02,404 页面,/404,/404,五角色,各卡片分别校验,SELF,,,—,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+P03,通知中心,/notifications,/{role}/notifications,五角色,`NOTIFICATION_VIEW / SELF`。  ,SELF,GET /api/v1/notifications,,NotificationLog,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A01,平台运营总览,/admin/dashboard,/admin/dashboard,R01,`KPI_VIEW`；各卡片还须检查底层查询授权。  ,ALL,GET /api/v1/dashboard,,v_A1StationDeviceOverview;v_PendingAlarm;v_SettlementLedger,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A02,场站列表,/admin/stations,/admin/stations,R01,`STATION_VIEW / ALL`；新增/编辑需 `STATION_MANAGE`。  ,ALL,GET /api/v1/stations,,ChargingStation;Operator;v_A1StationDeviceOverview,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A03,场站详情,/admin/stations/:id,/admin/stations 内详情区,R01,各卡片分别校验,ALL,GET /api/v1/stations/{id},,ChargingStation;ChargingPile;ChargingGun,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A04,设备列表,/admin/devices,/admin/devices,R01,`DEVICE_VIEW / ALL`；档案修改需 `DEVICE_MANAGE`。  ,ALL,GET /api/v1/devices,,v_A1GunPileAvailability,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A05,设备详情,/admin/devices/:id,—,R01,各卡片分别校验,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A06,运营商管理,/admin/operators,—,R01,`OPERATOR_MANAGE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A07,计费规则管理,/admin/billing-rules,—,R01,`TARIFF_MANAGE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A08,价格调整审批,/admin/price-adjustments,—,R01,`PRICE_ADJUST_APPROVE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A09,活动审批,/admin/promotions/review,—,R01,`PROMOTION_REVIEW / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A10,设备监控中心,/admin/monitoring,—,R01,`MONITORING_VIEW / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A11,告警中心,/admin/alarms,/admin/alarms,R01,`ALARM_VIEW / ALL`。  ,ALL,GET /api/v1/alarms,,v_PendingAlarm,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A12,工单中心,/admin/work-orders,/admin/workorders,R01,`WORKORDER_VIEW / ALL`。  ,ALL,GET /api/v1/workorders,,WorkOrder;Alarm;AlarmCodeDict,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A13,员工场站分配,/admin/staff-station-assignments,—,R01,`STAFF_STATION_MANAGE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A14,工程师值班计划,/admin/duty-schedules,—,R01,`DUTY_MANAGE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A15,业务分派中心,/admin/assignments,—,R01,`ASSIGNMENT_MANAGE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A16,设备变更审核,/admin/device-change-reviews,—,R01,`DEVICE_CHANGE_REVIEW / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A17,结算台账,/admin/settlements,/admin/settlements,R01,`SETTLEMENT_VIEW / ALL`。  ,ALL,GET /api/v1/settlements,,v_SettlementLedger,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+A18,结算调整审批,/admin/settlement-adjustments,—,R01,`SETTLEMENT_ADJUST_APPROVE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A19,结算终审,/admin/settlement-confirmations,—,R01,`SETTLEMENT_CONFIRM / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A20,发票红冲审批,/admin/invoice-red-approvals,—,R01,`INVOICE_RED_APPROVE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A21,角色权限管理,/admin/roles,—,R01,`ROLE_GRANT / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B01,我的运维工作台,/engineer/dashboard,/engineer/dashboard,R02,"各卡片分别检查 `DEVICE_VIEW`, `ALARM_VIEW`, `WORKORDER_VIEW`, `NOTIFICATION_VIEW`。  ",ASSIGNED,GET /api/v1/dashboard,,v_A1StationDeviceOverview;v_PendingAlarm,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+B02,负责设备列表,/engineer/devices,/engineer/devices,R02,`DEVICE_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/v1/devices,,v_A1GunPileAvailability;StaffStationAssignment,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+B03,设备详情,/engineer/devices/:id,—,R02,`DEVICE_VIEW / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B04,设备监控,/engineer/monitoring,—,R02,`MONITORING_VIEW / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B05,告警中心,/engineer/alarms,/engineer/alarms,R02,`ALARM_VIEW / ASSIGNED`；处理按钮需 `ALARM_HANDLE`。  ,ASSIGNED,GET /api/v1/alarms,,v_PendingAlarm;StaffStationAssignment,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+B06,我的工单,/engineer/work-orders,/engineer/workorders,R02,`WORKORDER_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/v1/workorders, POST /api/v1/workorders/{id}/accept,WorkOrder;StaffStationAssignment,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+B07,工单详情与维修处理,/engineer/work-orders/:id,—,R02,`WORKORDER_VIEW / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B08,巡检记录,/engineer/inspections,—,R02,`INSPECTION_RECORD / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B09,备件更换记录,/engineer/parts-replacements,—,R02,`PARTS_REPLACEMENT_RECORD / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B10,设备变更申请,/engineer/device-change-applications,—,R02,`DEVICE_CHANGE_APPLY / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B11,设备验收,/engineer/device-acceptance,—,R02,`DEVICE_ACCEPTANCE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C01,客服与结算工作台,/service/dashboard,/service/dashboard,R03,各卡片分别校验,ASSIGNED,GET /api/v1/dashboard,,ServiceCaseAssignment;SettlementStatement,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+C02,我的待办,/service/tasks,—,R03,各卡片分别校验,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C03,客户档案,/service/customers,—,R03,`CUSTOMER_PROFILE_MANAGE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C04,订单查询,/service/orders,/service/orders,R03,`ORDER_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/v1/orders; GET /api/v1/orders/{id},,ChargingOrder;ServiceCaseAssignment;v_BOrderFeeSegments,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+C05,订单异常处理,/service/order-exceptions,—,R03,`CHARGING_EXCEPTION_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C06,退款处理,/service/refunds,—,R03,`REFUND_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C07,人工告警创建,/service/manual-alarms,—,R03,`ALARM_CREATE_MANUAL / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C08,客户反馈处理,/service/feedback,—,R03,`FEEDBACK_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C09,活动管理,/service/promotions,—,R03,`PROMOTION_CREATE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C10,优惠券发放,/service/coupon-issuance,—,R03,`PROMOTION_ISSUE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C11,企业月结办理,/service/enterprise-settlements,—,R03,`ENTERPRISE_BILL_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C12,个人发票办理,/service/personal-invoices,—,R03,`PERSONAL_INVOICE_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C13,发票申诉处理,/service/invoice-appeals,—,R03,`INVOICE_APPEAL_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C14,结算台账,/service/settlements,/service/settlements,R03,`SETTLEMENT_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/v1/settlements,,SettlementStatement;v_SettlementLedger,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+C15,结算生成,/service/settlements/generate,—,R03,`SETTLEMENT_GENERATE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C16,对账差异处理,/service/reconciliation,—,R03,`RECONCILIATION_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C17,运营商确认跟进,/service/operator-follow-ups,—,R03,`OPERATOR_CONFIRM_FOLLOW / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C18,发票开具,/service/invoices/issue,—,R03,`INVOICE_ISSUE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C19,发票红冲办理,/service/invoices/red-flush,—,R03,`INVOICE_RED_FLUSH / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D01,车主首页,/driver/home,/driver/dashboard,R04,各卡片分别校验,SELF / PUBLIC,GET /api/v1/dashboard,,ChargingStation;ChargingOrder;v_A2MemberWalletSummary,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+D02,找充电站,/driver/stations,/driver/stations,R04,`STATION_VIEW / PUBLIC`。  ,SELF / PUBLIC,GET /api/v1/stations,,ChargingStation;v_A1StationDeviceOverview,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+D03,场站详情,/driver/stations/:id,/driver/stations 内详情区,R04,各卡片分别校验,SELF / PUBLIC,GET /api/v1/stations/{id},,ChargingStation;ChargingGun,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+D04,我的车辆,/driver/vehicles,—,R04,`VEHICLE_MANAGE_SELF / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D05,开始充电,/driver/charging/start,—,R04,`CHARGING_START / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D06,当前充电进度,/driver/charging/:id,—,R04,`CHARGING_PROGRESS_VIEW / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D07,停止充电确认（当前充电页弹窗）,—,—,R04,各卡片分别校验,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D08,我的订单,/driver/orders,/driver/orders,R04,`ORDER_VIEW / SELF`。  ,SELF / PUBLIC,GET /api/v1/orders,,ChargingOrder,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+D09,订单详情,/driver/orders/:id,/driver/orders 内详情区,R04,各卡片分别校验,SELF / PUBLIC,GET /api/v1/orders/{id},,ChargingOrder;v_BOrderFeeSegments,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+D10,钱包与余额,/driver/wallet,/driver/wallet,R04,`BALANCE_VIEW / SELF`。  ,SELF / PUBLIC,GET /api/v1/wallet,,v_A2MemberWalletSummary,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+D11,钱包充值,/driver/wallet/recharge,—,R04,`WALLET_RECHARGE / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D12,故障反馈,/driver/service/fault-report,—,R04,`FAULT_REPORT / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D13,我的反馈与评价,/driver/service/feedback,—,R04,查看本人反馈需 `FEEDBACK_VIEW / SELF`；提交评价需 `SERVICE_REVIEW`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D14,投诉提交,/driver/service/complaints,—,R04,`COMPLAINT_SUBMIT / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+D15,个人发票申请,/driver/invoices,—,R04,`INVOICE_APPLY / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+E01,企业运营首页,/enterprise/home,/enterprise/dashboard,R05,各卡片分别校验,ENTERPRISE / PUBLIC,GET /api/v1/dashboard,,EnterpriseCard;EnterpriseSettlement,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+E02,企业卡管理,/enterprise/cards,/enterprise/enterprise-cards,R05,`ENTERPRISE_CARD_MANAGE / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,"GET,POST /api/v1/enterprise/cards","GET,POST /api/v1/enterprise/cards",EnterpriseCard,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+E03,企业卡详情,/enterprise/cards/:id,—,R05,各卡片分别校验,ENTERPRISE / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+E04,车辆绑定,/enterprise/vehicles/bindings,—,R05,`VEHICLE_BIND / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+E05,车队成员管理,/enterprise/fleet,—,R05,`DRIVER_MANAGE / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+E06,企业额度管理,/enterprise/quotas,—,R05,`QUOTA_MANAGE / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+E07,车队订单,/enterprise/orders,/enterprise/fleet-orders,R05,`FLEET_ORDER_VIEW / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,GET /api/v1/enterprise/fleet-orders,,ChargingOrder;EnterpriseCardBinding;EnterpriseCard,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+E08,企业月结账单,/enterprise/bills,/enterprise/monthly-bills,R05,`MONTHLY_BILL_VIEW / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,GET /api/v1/enterprise/monthly-bills,,EnterpriseSettlement,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+E09,企业账单确认,/enterprise/bills/:id/confirm,/enterprise/monthly-bills 内确认弹窗,R05,`ENTERPRISE_BILL_CONFIRM / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,,POST /api/v1/enterprise/monthly-bills/{id}/confirm,EnterpriseSettlement,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
+E10,企业付款信息提交,/enterprise/bills/:id/payment,—,R05,`ENTERPRISE_PAYMENT_SUBMIT / ENTERPRISE`。  ,ENTERPRISE / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+E11,企业服务申请,/enterprise/service-applications,—,R05,`CORPORATE_SETTLEMENT_APPLY / ENTERPRISE` 或 `ENTERPRISE_PRICE_APPLY / ENTERPRISE`，两者分别校验。  ,ENTERPRISE / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录

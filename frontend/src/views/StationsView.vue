@@ -2,7 +2,20 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { request } from '../api'
 import type { Page, Station } from '../types'
+import { useAuthStore } from '../stores/auth'
+import { displayCell } from '../status'
 
+const auth = useAuthStore()
+const detail = ref<{ station: Record<string, string>; guns: { gun_id: string; pile_id: string; gun_type: string; max_output_power_kw: string; status: string }[] } | null>(null)
+const detailLoading = ref(false)
+async function openDetail(stationId: string) {
+  if (detailLoading.value) return
+  detailLoading.value = true
+  error.value = ''
+  try { detail.value = await request(`/api/stations/${encodeURIComponent(stationId)}`) }
+  catch (reason) { error.value = reason instanceof Error ? reason.message : '详情加载失败' }
+  finally { detailLoading.value = false }
+}
 const filters = reactive({ keyword: '', station_status: '' })
 const result = ref<Page<Station>>({ items: [], page: 1, size: 20, total: 0 })
 const loading = ref(false)
@@ -51,8 +64,7 @@ onMounted(load)
 <template>
   <div class="station-page">
     <section class="page-intro">
-      <div><p class="eyebrow">CHARGING NETWORK</p><h1>场站与设备概览</h1><p>数据来自现有场站表与 v_A1StationDeviceOverview，查询范围由当前授权决定。</p></div>
-      <el-tag size="large" effect="dark" type="success">只读查询</el-tag>
+      <div><p class="eyebrow">CHARGING NETWORK</p><h1>{{ auth.user?.portal === 'personal' ? '找充电站' : '场站与设备概览' }}</h1><p>查看营业时间、空闲枪位和场站设施。</p></div>
     </section>
     <section class="metric-grid compact">
       <article><span>可见场站</span><strong>{{ result.total }}</strong><small>符合当前数据范围</small></article>
@@ -72,7 +84,16 @@ onMounted(load)
         <el-button @click="reset">重置</el-button>
       </div>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-      <el-table v-loading="loading" :data="result.items" class="data-table" empty-text="当前范围内没有场站">
+      <div v-if="auth.user?.portal === 'personal'" class="station-cards" v-loading="loading">
+        <article v-for="station in result.items" :key="station.station_id" class="station-card">
+          <div class="station-card-top"><span class="station-pictogram">EV</span><el-tag type="success">{{ station.idle_gun_count }} 把空闲</el-tag></div>
+          <h3>{{ station.station_name }}</h3><p>{{ station.address }}</p>
+          <div class="station-card-info"><span>{{ station.business_hours }}</span><span>{{ station.gun_count }} 把充电枪</span></div>
+          <el-button @click="openDetail(station.station_id)" :loading="detailLoading">查看场站</el-button>
+        </article>
+        <el-empty v-if="!loading && !result.items.length" description="当前没有匹配的充电站" />
+      </div>
+      <el-table v-else v-loading="loading" :data="result.items" class="data-table" empty-text="当前范围内没有场站">
         <el-table-column label="场站" min-width="210" fixed="left">
           <template #default="{ row }"><strong class="primary-cell">{{ row.station_name }}</strong><span class="secondary-cell">{{ row.station_id }}</span></template>
         </el-table-column>
@@ -87,8 +108,18 @@ onMounted(load)
         <el-table-column label="状态" width="110" align="center">
           <template #default="{ row }"><el-tag :type="row.status === 'OPERATING' ? 'success' : row.status === 'SUSPENDED' ? 'warning' : 'info'" effect="light">{{ statusLabels[row.status as Station['status']] }}</el-tag></template>
         </el-table-column>
+        <el-table-column label="详情" width="110"><template #default="{ row }"><el-button link type="primary" @click="openDetail(row.station_id)">查看场站</el-button></template></el-table-column>
       </el-table>
       <el-pagination background layout="total, prev, pager, next" :total="result.total" :page-size="result.size" :current-page="result.page" @current-change="changePage" />
+    </section>
+    <section v-if="detail" class="panel station-detail">
+      <div class="panel-heading"><h3>{{ detail.station.station_name }}</h3><el-button @click="detail = null">收起详情</el-button></div>
+      <p>{{ detail.station.address }} · {{ detail.station.business_hours }}</p><p class="muted">停车费用 {{ detail.station.parking_fee_standard }}</p>
+      <el-table :data="detail.guns" empty-text="该场站暂未配置充电枪">
+        <el-table-column prop="gun_id" label="充电枪" /><el-table-column prop="pile_id" label="充电桩" />
+        <el-table-column prop="gun_type" label="类型"><template #default="{ row }">{{ displayCell(row.gun_type, 'gun_type') }}</template></el-table-column><el-table-column prop="max_output_power_kw" label="最大功率 / kW" />
+        <el-table-column prop="status" label="当前状态"><template #default="{ row }">{{ displayCell(row.status, 'status') }}</template></el-table-column>
+      </el-table>
     </section>
   </div>
 </template>

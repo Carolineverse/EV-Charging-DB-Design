@@ -1,6 +1,7 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import text
 
 from evplatform.auth import AccountLocked, InvalidCredentials, login as authenticate
 from evplatform.enterprise import list_enterprise_orders_page
@@ -13,9 +14,15 @@ from evplatform.web.access import AccountContext, load_account_context
 from evplatform.web.catalog import build_navigation
 from evplatform.web.dependencies import current_account, get_session, require_permission
 from evplatform.web.schemas import LoginRequest, TokenResponse
+from evplatform.dashboard import build_dashboard
 
 
-router = APIRouter(prefix="/api")
+router = APIRouter()
+
+
+@router.get("/dashboard")
+def dashboard(account: AccountContext = Depends(current_account), session=Depends(get_session)) -> dict:
+    return build_dashboard(session, account)
 
 
 @router.get("/health")
@@ -93,6 +100,28 @@ def stations(
     return {"items": result.items, "page": result.page, "size": result.size, "total": result.total}
 
 
+@router.get("/stations/{station_id}")
+def station_detail(
+    station_id: str,
+    account: AccountContext = Depends(require_permission("STATION_VIEW", "ALL", "PUBLIC")),
+    session=Depends(get_session),
+) -> dict:
+    from evplatform.services import station_access_condition
+    params = {"account_id": account.account_id, "permission_code": "STATION_VIEW", "id": station_id}
+    station = session.execute(text(f"""
+        SELECT s.station_id, s.station_name, s.address, s.business_hours, s.parking_fee_standard, s.status
+        FROM dbo.ChargingStation s WHERE s.station_id=:id AND {station_access_condition()}
+    """), params).mappings().one_or_none()
+    if station is None:
+        raise HTTPException(404, "场站不存在或暂不可见")
+    guns = session.execute(text("""
+        SELECT g.gun_id, g.pile_id, g.gun_type, g.max_output_power_kw, g.status
+        FROM dbo.ChargingGun g JOIN dbo.ChargingPile p ON p.pile_id=g.pile_id
+        WHERE p.station_id=:id ORDER BY g.pile_id,g.gun_id
+    """), params).mappings().all()
+    return {"station": dict(station), "guns": [dict(g) for g in guns]}
+
+
 @router.get("/notifications")
 def notifications(
     page: int = Query(default=1, ge=1),
@@ -109,7 +138,7 @@ def devices(
     keyword: str | None = Query(default=None, max_length=100),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
-    account: AccountContext = Depends(require_permission("DEVICE_VIEW", roles=("R01", "R02"))),
+    account: AccountContext = Depends(require_permission("DEVICE_VIEW", roles=("R01", "R02", "R03"))),
     session=Depends(get_session),
 ) -> dict:
     expected_scope = "ALL" if account.role_code == "R01" else "ASSIGNED"
@@ -160,9 +189,12 @@ def monthly_bills(
 def orders(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
-    account: AccountContext = Depends(require_permission("ORDER_VIEW", "SELF", roles=("R04",))),
+    account: AccountContext = Depends(require_permission("ORDER_VIEW", "SELF", "ASSIGNED", roles=("R03", "R04"))),
     session=Depends(get_session),
 ) -> dict:
+    if account.role_code == "R03":
+        from evplatform.dashboard import assigned_orders
+        return assigned_orders(session, account, page=page, size=size)
     if account.user_id is None:
         raise HTTPException(status_code=403, detail="当前账号没有有效的车主档案")
     result = list_orders_page(session, user_id=account.user_id, personal_only=True, page=page, page_size=size)
@@ -177,7 +209,7 @@ def orders(
 def alarms(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
-    account: AccountContext = Depends(require_permission("ALARM_VIEW", roles=("R01", "R02"))),
+    account: AccountContext = Depends(require_permission("ALARM_VIEW", roles=("R01", "R02", "R03"))),
     session=Depends(get_session),
 ) -> dict:
     expected_scope = "ALL" if account.role_code == "R01" else "ASSIGNED"
@@ -190,7 +222,10 @@ def alarms(
 def settlements(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
-    account: AccountContext = Depends(require_permission("SETTLEMENT_VIEW", "ALL", roles=("R01",))),
+    account: AccountContext = Depends(require_permission("SETTLEMENT_VIEW", "ALL", "ASSIGNED", roles=("R01", "R03"))),
     session=Depends(get_session),
 ) -> dict:
-    return list_settlement_ledger_page(session, page=page, size=size)
+    expected_scope = "ALL" if account.role_code == "R01" else "ASSIGNED"
+    if account.scope_for("SETTLEMENT_VIEW") != expected_scope:
+        raise HTTPException(403, "结算数据范围与当前角色不匹配")
+    return list_settlement_ledger_page(session, page=page, size=size, account_id=account.account_id if account.role_code == "R03" else None)

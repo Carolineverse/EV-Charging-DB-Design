@@ -37,6 +37,10 @@ class AccountContext:
     def portal(self) -> str:
         return {"STAFF": "staff", "PERSONAL": "personal", "ENTERPRISE": "enterprise"}[self.subject_type]
 
+    @property
+    def route_prefix(self) -> str:
+        return {"R01": "admin", "R02": "engineer", "R03": "service", "R04": "driver", "R05": "enterprise"}[self.role_code]
+
     def has_permission(self, permission_code: str) -> bool:
         return any(grant.permission_code == permission_code for grant in self.permissions)
 

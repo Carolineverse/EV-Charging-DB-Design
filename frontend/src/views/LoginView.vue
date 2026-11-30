@@ -34,11 +34,11 @@ async function submit() {
 <template>
   <main class="login-page">
     <section class="login-hero">
-      <div class="hero-brand"><span class="brand-mark">EV</span> 新能源汽车充电桩运营服务平台</div>
+      <div class="hero-brand"><span class="brand-mark">EV</span> 青禾充电 · 运营服务平台</div>
       <div class="hero-copy">
-        <p class="eyebrow">ONE PLATFORM · FIVE WORKBENCHES</p>
+        <p class="eyebrow">QINGHE ENERGY</p>
         <h1>让充电网络<br />清晰、可靠地运转。</h1>
-        <p>统一登录，按真实角色权限进入平台管理、运维、客服结算、个人与企业工作台。</p>
+        <p>连接场站、车队和每一位车主。<br />从日常充电到运营管理，让每一程顺畅出发。</p>
       </div>
     </section>
     <section class="login-panel">
@@ -54,7 +54,7 @@ async function submit() {
           <el-input id="password" v-model="form.password" size="large" type="password" maxlength="256" autocomplete="current-password" show-password placeholder="请输入密码" />
           <el-button type="primary" size="large" native-type="submit" :loading="submitting" class="login-submit">登录</el-button>
         </form>
-        <p class="login-note">认证、菜单显示和 API 授权均接入现有 RBAC。连续失败将按现有策略锁定账号。</p>
+        <p class="login-note">使用你的平台账号登录。连续登录失败可能导致账号暂时不可用。</p>
       </div>
     </section>
   </main>

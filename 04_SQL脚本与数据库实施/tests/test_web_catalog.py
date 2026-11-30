@@ -77,5 +77,5 @@ def test_navigation_covers_all_seeded_grants_and_preserves_data_scopes():
         }
         assert visible_codes == grants.keys()
         assert all(item["data_scope"] == grants[item["permission_code"]] for item in items)
-        assert all(item["path"].startswith(f"/{principal.portal}/") for item in items)
-        assert all(item["key"] != "devices" or item["implemented"] == (role != "R03") for item in items)
+        assert all(item["path"].startswith(f"/{principal.route_prefix}/") for item in items)
+        assert all(item["key"] != "devices" or item["implemented"] for item in items)

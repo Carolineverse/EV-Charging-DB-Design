@@ -125,7 +125,7 @@ def test_notification_page_is_always_derived_from_the_account(monkeypatch):
 
 @pytest.mark.parametrize("role,scope,expected", [
     ("R01", "ALL", 200), ("R02", "ASSIGNED", 200), ("R02", "ALL", 403),
-    ("R03", "ASSIGNED", 403), ("R04", "PUBLIC", 403), ("R05", "PUBLIC", 403),
+    ("R03", "ASSIGNED", 200), ("R04", "PUBLIC", 403), ("R05", "PUBLIC", 403),
 ])
 def test_device_api_only_exposes_verified_scopes(monkeypatch, role, scope, expected):
     client, _ = make_client(replace(make_account("DEVICE_VIEW", scope=scope), role_code=role))

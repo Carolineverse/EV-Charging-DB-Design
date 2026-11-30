@@ -35,8 +35,8 @@ describe('role portals', () => {
   it('keeps a staff account in its server-authorized routes', () => {
     const staffGroups = [{ ...groups[0]!, items: [{ ...groups[0]!.items[0]!, path: '/staff/stations' }] }]
     expect(portalRedirect('staff', staffGroups, { path: '/staff/stations', fullPath: '/staff/stations', portal: 'staff' })).toBeUndefined()
-    expect(portalRedirect('staff', staffGroups, { path: '/staff/dashboard', fullPath: '/staff/dashboard', portal: 'staff' })).toBe('/staff')
-    expect(portalRedirect('staff', staffGroups, { path: '/personal/wallet', fullPath: '/personal/wallet', portal: 'personal' })).toBe('/staff')
+    expect(portalRedirect('staff', staffGroups, { path: '/staff/dashboard', fullPath: '/staff/dashboard', portal: 'staff' })).toBe('/403')
+    expect(portalRedirect('staff', staffGroups, { path: '/enterprise/quotas', fullPath: '/enterprise/quotas', portal: 'enterprise' })).toBe('/403')
     expect(portalRedirect('staff', staffGroups, { path: '/stations', fullPath: '/stations?keyword=ABC' })).toBe('/staff/stations?keyword=ABC')
   })
 })

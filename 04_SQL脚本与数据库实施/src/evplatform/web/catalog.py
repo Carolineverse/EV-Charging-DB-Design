@@ -17,7 +17,7 @@ _MENU_GROUPS = (
         "items": (
             {"key": "stations", "label": "场站管理", "permission": "STATION_VIEW", "roles": ("R01",), "path": "/stations", "implemented": True, "actions": ("STATION_MANAGE",)},
             {"key": "public-stations", "label": "找充电站", "permission": "STATION_VIEW", "roles": ("R04", "R05"), "path": "/stations", "implemented": True},
-            {"key": "devices", "label": "设备信息", "permission": "DEVICE_VIEW", "actions": ("DEVICE_MANAGE",), "path": "/devices", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
+            {"key": "devices", "label": "设备信息", "permission": "DEVICE_VIEW", "actions": ("DEVICE_MANAGE",), "path": "/devices", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED", "R03": "ASSIGNED"}},
             {"key": "operators", "label": "运营商管理", "permission": "OPERATOR_MANAGE"},
             {"key": "device-change-apply", "label": "设备变更申请", "permission": "DEVICE_CHANGE_APPLY", "actions": ("DEVICE_ACCEPTANCE",)},
             {"key": "device-change-review", "label": "设备变更审批", "permission": "DEVICE_CHANGE_REVIEW"},
@@ -37,8 +37,8 @@ _MENU_GROUPS = (
         "group": "设备运维",
         "items": (
             {"key": "monitoring", "label": "设备运行数据", "permission": "MONITORING_VIEW"},
-            {"key": "alarms", "label": "待处理告警", "permission": "ALARM_VIEW", "actions": ("ALARM_HANDLE", "ALARM_CREATE_MANUAL"), "path": "/alarms", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
-            {"key": "workorders", "label": "维修工单", "permission": "WORKORDER_VIEW", "actions": ("WORKORDER_ACCEPT", "WORKORDER_UPDATE", "WORKORDER_URGE", "WORKORDER_REASSIGN")},
+            {"key": "alarms", "label": "待处理告警", "permission": "ALARM_VIEW", "actions": ("ALARM_HANDLE", "ALARM_CREATE_MANUAL"), "path": "/alarms", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED", "R03": "ASSIGNED"}},
+            {"key": "workorders", "label": "维修工单", "permission": "WORKORDER_VIEW", "actions": ("WORKORDER_ACCEPT", "WORKORDER_UPDATE", "WORKORDER_URGE", "WORKORDER_REASSIGN"), "path": "/workorders", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
             {"key": "inspections", "label": "巡检与备件记录", "permission": "INSPECTION_RECORD", "actions": ("PARTS_REPLACEMENT_RECORD",)},
             {"key": "staff-stations", "label": "员工场站分配", "permission": "STAFF_STATION_MANAGE"},
             {"key": "duty", "label": "工程师值班", "permission": "DUTY_MANAGE"},
@@ -56,7 +56,7 @@ _MENU_GROUPS = (
     {
         "group": "订单与充电",
         "items": (
-            {"key": "orders", "label": "充电订单", "permission": "ORDER_VIEW", "actions": ("CHARGING_EXCEPTION_HANDLE",), "path": "/orders", "ready_scopes": {"R04": "SELF"}},
+            {"key": "orders", "label": "充电订单", "permission": "ORDER_VIEW", "actions": ("CHARGING_EXCEPTION_HANDLE",), "path": "/orders", "ready_scopes": {"R04": "SELF", "R03": "ASSIGNED"}},
             {"key": "refunds", "label": "退款处理", "permission": "REFUND_HANDLE"},
             {"key": "charging-start", "label": "启动充电", "permission": "CHARGING_START"},
             {"key": "charging-progress", "label": "当前充电进度", "permission": "CHARGING_PROGRESS_VIEW", "actions": ("CHARGING_STOP",)},
@@ -66,7 +66,7 @@ _MENU_GROUPS = (
     {
         "group": "财务结算",
         "items": (
-            {"key": "settlements", "label": "结算数据", "permission": "SETTLEMENT_VIEW", "actions": ("SETTLEMENT_GENERATE", "OPERATOR_CONFIRM_FOLLOW"), "path": "/settlements", "ready_scopes": {"R01": "ALL"}},
+            {"key": "settlements", "label": "结算数据", "permission": "SETTLEMENT_VIEW", "actions": ("SETTLEMENT_GENERATE", "OPERATOR_CONFIRM_FOLLOW"), "path": "/settlements", "ready_scopes": {"R01": "ALL", "R03": "ASSIGNED"}},
             {"key": "settlement-approvals", "label": "结算审批", "permission": "SETTLEMENT_ADJUST_APPROVE", "actions": ("SETTLEMENT_CONFIRM",)},
             {"key": "differences", "label": "对账差异处理", "permission": "RECONCILIATION_HANDLE"},
             {"key": "invoices", "label": "发票开具与红冲", "permission": "INVOICE_ISSUE", "actions": ("INVOICE_RED_FLUSH",)},
@@ -84,7 +84,7 @@ _MENU_GROUPS = (
     {
         "group": "企业服务",
         "items": (
-            {"key": "enterprise-cards", "label": "企业卡管理", "permission": "ENTERPRISE_CARD_MANAGE"},
+            {"key": "enterprise-cards", "label": "企业卡管理", "permission": "ENTERPRISE_CARD_MANAGE", "path": "/enterprise-cards", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key": "vehicle-bindings", "label": "车辆绑定", "permission": "VEHICLE_BIND"},
             {"key": "drivers", "label": "车队成员管理", "permission": "DRIVER_MANAGE"},
             {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE"},
@@ -129,7 +129,7 @@ def build_navigation(account: AccountContext) -> list[dict]:
             items.append({
                 "key": item["key"],
                 "label": item["label"],
-                "path": f"/{account.portal}{path}",
+                "path": f"/{account.route_prefix}{path}",
                 "permission_code": item["permission"],
                 "data_scope": scope,
                 "implemented": implemented,

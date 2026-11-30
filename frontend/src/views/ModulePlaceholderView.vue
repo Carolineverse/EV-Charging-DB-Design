@@ -35,6 +35,6 @@ const actions = computed(() => module.value?.action_permissions.map((code) => ({
       <div class="panel-heading"><div><p class="eyebrow">BUTTON PERMISSIONS</p><h3>已识别操作授权</h3></div><span class="muted">按钮随业务 API 一并实现</span></div>
       <div class="action-list"><div v-for="action in actions" :key="action.code"><span>{{ action.name }}</span><code>{{ action.code }}</code><el-tag size="small" type="info">未接入</el-tag></div></div>
     </section>
-    <el-button type="primary" plain @click="$router.push('/dashboard')">返回工作台</el-button>
+    <el-button type="primary" plain @click="$router.push('/')">返回工作台</el-button>
   </div>
 </template>

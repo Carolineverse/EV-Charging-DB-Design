@@ -121,7 +121,7 @@ def test_live_grants_and_a1_a2_reads(readonly_client, session_factory):
         response = fetch(role, "/api/devices")
         assert response.status_code == 200
         assert response.json()["total"] == expected
-    for role in ("R03", "R04", "R05"):
+    for role in ("R04", "R05"):
         assert fetch(role, "/api/devices").status_code == 403
 
     assert fetch("R04", "/api/wallet?user_id=foreign").status_code == 200
@@ -178,8 +178,8 @@ def test_b_c_d_readonly_pages_respect_original_scopes(readonly_client, session_f
     assert response.json()["total"] == ledger_total
 
     for role, path in (
-        ("R01", "/api/orders"), ("R03", "/api/orders"), ("R05", "/api/orders"),
-        ("R03", "/api/alarms"), ("R04", "/api/alarms"),
-        ("R03", "/api/settlements"), ("R05", "/api/settlements"),
+        ("R01", "/api/orders"), ("R05", "/api/orders"),
+        ("R04", "/api/alarms"),
+        ("R05", "/api/settlements"),
     ):
         assert get(role, path).status_code == 403

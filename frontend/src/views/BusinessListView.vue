@@ -2,13 +2,38 @@
 import { onMounted, ref } from 'vue'
 import { request } from '../api'
 import type { Page } from '../types'
+import { useAuthStore } from '../stores/auth'
+import { displayCell } from '../status'
+import { ElMessageBox } from 'element-plus'
 
-const props = defineProps<{ kind: 'devices' | 'fleetOrders' | 'monthlyBills' | 'orders' | 'alarms' | 'settlements' }>()
+const props = defineProps<{ kind: 'devices' | 'fleetOrders' | 'monthlyBills' | 'orders' | 'alarms' | 'settlements' | 'cards' | 'workorders' }>()
+const auth = useAuthStore()
+const cardNumber = ref('')
+const saving = ref(false)
+const success = ref('')
+const orderDetail = ref<{ order: Record<string, Cell>; segments: Record<string, Cell>[] } | null>(null)
 type Cell = string | number | null
 type Column = { key: string; label: string; values?: Record<string, string> }
 
 const equipmentStates = { UNKNOWN: '未知', IDLE: '空闲', OCCUPIED: '占用', FAULT: '故障', OFFLINE: '离线' }
 const lists: Record<typeof props.kind, { endpoint: string; columns: Column[] }> = {
+  cards: {
+    endpoint: '/api/enterprise/cards',
+    columns: [
+      { key: 'card_no', label: '卡号' }, { key: 'enterprise_card_id', label: '企业卡编号' },
+      { key: 'status', label: '状态', values: { ACTIVE: '有效', CANCELLED: '已注销' } },
+      { key: 'issued_at', label: '开卡时间' },
+    ],
+  },
+  workorders: {
+    endpoint: '/api/workorders',
+    columns: [
+      { key: 'work_order_id', label: '工单编号' }, { key: 'alarm_name', label: '故障内容' },
+      { key: 'pile_id', label: '充电桩' }, { key: 'assigned_at', label: '派单时间' },
+      { key: 'accept_deadline', label: '响应截止' },
+      { key: 'status', label: '状态', values: { PENDING_ACCEPT: '待接单', PENDING_ARRIVAL: '待到场', PROCESSING: '处理中', PENDING_REVIEW: '待复核', COMPLETED: '已完成', TERMINATED: '已终止' } },
+    ],
+  },
   devices: {
     endpoint: '/api/devices',
     columns: [
@@ -90,7 +115,7 @@ const error = ref('')
 
 function format(value: Cell | undefined, column: Column) {
   if (value == null) return '—'
-  return column.values?.[String(value)] ?? String(value).replace(/^(\d{4}-\d{2}-\d{2})T/, '$1 ')
+  return column.values?.[String(value)] ?? displayCell(value, column.key)
 }
 
 async function load(page = 1) {
@@ -116,10 +141,68 @@ function search() {
 }
 
 onMounted(() => load())
+
+async function createCard() {
+  if (saving.value || !/^[A-Za-z0-9_-]{1,40}$/.test(cardNumber.value.trim())) {
+    error.value = '卡号须为 1–40 位字母、数字、下划线或连字符'
+    return
+  }
+  try { await ElMessageBox.confirm(`将为本企业开通卡号 ${cardNumber.value.trim()}，请确认卡号正确。`, '确认开卡', { confirmButtonText: '确认开通', cancelButtonText: '取消' }) }
+  catch { return }
+  saving.value = true
+  error.value = ''
+  success.value = ''
+  try {
+    await request('/api/enterprise/cards', { method: 'POST', body: JSON.stringify({ card_no: cardNumber.value.trim() }) })
+    cardNumber.value = ''
+    success.value = '企业卡已开通'
+    await load()
+  } catch (reason) { error.value = reason instanceof Error ? reason.message : '开卡失败' }
+  finally { saving.value = false }
+}
+
+async function acceptOrder(id: string) {
+  if (saving.value) return
+  try { await ElMessageBox.confirm(`确认接收工单 ${id}？接单后进入待到场状态。`, '确认接单', { confirmButtonText: '确认接单', cancelButtonText: '取消' }) }
+  catch { return }
+  saving.value = true
+  error.value = ''
+  try {
+    await request(`/api/workorders/${id}/accept`, { method: 'POST' })
+    success.value = '接单成功，请按工单要求前往场站'
+    await load(result.value.page)
+  } catch (reason) { error.value = reason instanceof Error ? reason.message : '接单失败' }
+  finally { saving.value = false }
+}
+
+async function confirmBill(row: Record<string, Cell>) {
+  if (saving.value) return
+  const id = String(row.enterprise_settlement_id)
+  try { await ElMessageBox.confirm(`账单 ${id}，账期 ${row.billing_period_start}，金额 ${row.total_amount} 元。请先核对账单，确认后将记录确认时间。`, '确认企业月结账单', { confirmButtonText: '确认账单', cancelButtonText: '继续核对' }) }
+  catch { return }
+  saving.value = true
+  error.value = ''
+  try {
+    await request(`/api/enterprise/monthly-bills/${encodeURIComponent(id)}/confirm`, { method: 'POST' })
+    success.value = '账单已确认'
+    await load(result.value.page)
+  } catch (reason) { error.value = reason instanceof Error ? reason.message : '确认失败' }
+  finally { saving.value = false }
+}
+async function showOrder(id: string) {
+  error.value = ''
+  try { orderDetail.value = await request(`/api/orders/${id}`) }
+  catch (reason) { error.value = reason instanceof Error ? reason.message : '订单详情加载失败' }
+}
 </script>
 
 <template>
   <section class="panel">
+    <form v-if="kind === 'cards' && auth.hasPermission('ENTERPRISE_CARD_MANAGE')" class="filter-bar" @submit.prevent="createCard">
+      <el-input v-model="cardNumber" placeholder="输入新企业卡号" maxlength="40" class="keyword-input" />
+      <el-button type="primary" native-type="submit" :loading="saving">开通企业卡</el-button>
+    </form>
+    <el-alert v-if="success" :title="success" type="success" closable @close="success = ''" />
     <form v-if="kind === 'devices'" class="filter-bar" @submit.prevent="search">
       <el-input v-model="keyword" clearable placeholder="场站名称、场站编号、桩号或枪号" maxlength="100" class="keyword-input" />
       <el-button type="primary" native-type="submit" :disabled="loading">查询</el-button>
@@ -129,11 +212,27 @@ onMounted(() => load())
       <el-table-column v-for="column in config.columns" :key="column.key" :label="column.label" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ format(row[column.key], column) }}</template>
       </el-table-column>
+      <el-table-column v-if="kind === 'workorders' && auth.hasPermission('WORKORDER_ACCEPT')" label="操作" width="120">
+        <template #default="{ row }"><el-button v-if="row.status === 'PENDING_ACCEPT'" type="primary" :loading="saving" @click="acceptOrder(String(row.work_order_id))">接单</el-button></template>
+      </el-table-column>
+      <el-table-column v-if="kind === 'orders'" label="账单" width="120"><template #default="{ row }"><el-button link type="primary" @click="showOrder(String(row.order_id))">费用明细</el-button></template></el-table-column>
+      <el-table-column v-if="kind === 'monthlyBills' && auth.hasPermission('ENTERPRISE_BILL_CONFIRM')" label="操作" width="120">
+        <template #default="{ row }"><el-button v-if="row.settlement_state === 'GENERATED'" type="primary" :loading="saving" @click="confirmBill(row)">确认账单</el-button></template>
+      </el-table-column>
     </el-table>
     <el-pagination
       v-if="result.total" background layout="total, prev, pager, next"
       :disabled="loading" :total="result.total" :page-size="result.size" :current-page="result.page"
       @current-change="load"
     />
+    <section v-if="orderDetail" class="order-detail">
+      <div class="panel-heading"><h3>订单 {{ orderDetail.order.order_id }} 的费用明细</h3><el-button @click="orderDetail = null">收起</el-button></div>
+      <p>充电量 {{ orderDetail.order.energy_kwh ?? '—' }} kWh · 核价金额 {{ orderDetail.order.gross_amount ?? '—' }} 元 · 已付金额 {{ orderDetail.order.paid_amount ?? '—' }} 元</p>
+      <el-table :data="orderDetail.segments" :empty-text="orderDetail.order.priced_at ? '该订单暂无分段记录' : '订单尚未完成核价'">
+        <el-table-column prop="period_type" label="时段" /><el-table-column prop="segment_start" label="开始时间" min-width="180" />
+        <el-table-column prop="segment_end" label="结束时间" min-width="180" /><el-table-column prop="segment_energy_kwh" label="电量 / kWh" />
+        <el-table-column prop="electricity_amount" label="电费 / 元" /><el-table-column prop="service_amount_after_free" label="服务费 / 元" />
+      </el-table>
+    </section>
   </section>
 </template>

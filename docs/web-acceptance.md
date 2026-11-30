@@ -1,5 +1,7 @@
 # Web 阶段验收与运行说明
 
+本文件记录首轮只读交付。当前工程的界面、已批准范围与新增写操作见 [本轮开发与界面方案](本轮开发与界面方案.md)，实际验收使用 EV_WEB_TEST。
+
 ## 基线与隔离
 
 GitHub `integration` 与本地 `integration` 均指向 `4474946f6c85e3f365c4dd811e8d410dcae1db37`。该提交包含 SQL Server schema、seed、views、routines、Python 持久层和数据库测试。桌面副本的 `feat/web-rbac-foundation` 从同一提交起步，FastAPI 应用、Vue 工程及其测试位于未提交工作区。本次将这些代码带入独立仓库的 `feat/web-rbac-acceptance-a1-a2`。

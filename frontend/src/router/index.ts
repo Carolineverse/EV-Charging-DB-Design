@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { portalRedirect } from '../access'
+import { portalBase, portalRedirect } from '../access'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -11,7 +11,7 @@ const router = createRouter({
       meta: { public: true, title: '登录' },
     },
     {
-      path: '/:portal(staff|personal|enterprise)',
+      path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
         { path: '', component: () => import('../views/DashboardView.vue'), meta: { title: '账号工作区', accountHome: true } },
@@ -25,15 +25,20 @@ const router = createRouter({
         { path: 'orders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'orders' }, meta: { title: '我的充电订单' } },
         { path: 'alarms', component: () => import('../views/BusinessListView.vue'), props: { kind: 'alarms' }, meta: { title: '待处理告警' } },
         { path: 'settlements', component: () => import('../views/BusinessListView.vue'), props: { kind: 'settlements' }, meta: { title: '结算台账' } },
+        { path: 'enterprise-cards', component: () => import('../views/BusinessListView.vue'), props: { kind: 'cards' }, meta: { title: '企业卡管理' } },
+        { path: 'workorders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'workorders' }, meta: { title: '维修工单' } },
         { path: 'modules/:key', component: () => import('../views/ModulePlaceholderView.vue') },
       ],
     },
-    { path: '/:pathMatch(.*)*', component: { render: () => null } },
+    { path: '/403', component: () => import('../views/ErrorView.vue'), props: { status: 403 }, meta: { errorPage: true } },
+    { path: '/404', component: () => import('../views/ErrorView.vue'), props: { status: 404 }, meta: { errorPage: true } },
+    { path: '/:pathMatch(.*)*', redirect: '/404' },
   ],
 })
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
+  if (to.meta.errorPage) return true
   if (to.meta.public) {
     document.title = '登录 · 充电运营服务平台'
     if (!auth.token) return true
@@ -55,7 +60,7 @@ router.beforeEach(async (to) => {
     }
   }
   if (!auth.user) return '/login'
-  const redirect = portalRedirect(auth.user.portal, auth.groups, {
+  const redirect = portalRedirect(portalBase(auth.user.role_code), auth.groups, {
     path: to.path, fullPath: to.fullPath, portal: to.params.portal, accountHome: to.meta.accountHome,
   })
   if (redirect) return redirect

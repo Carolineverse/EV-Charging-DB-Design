@@ -15,7 +15,7 @@ export function canOpenPath(groups: MenuGroup[], path: string): boolean {
 }
 
 export function portalRedirect(
-  portal: Account['portal'],
+  portal: string,
   groups: MenuGroup[],
   target: { path: string; fullPath: string; portal?: unknown; accountHome?: unknown },
 ): string | undefined {
@@ -24,6 +24,11 @@ export function portalRedirect(
   const preferred = canOpenPath(groups, dashboard) ? dashboard : home
   if (target.path === '/') return preferred
   if (legacyPages.has(target.path) || target.path.startsWith('/modules/')) return `${home}${target.fullPath}`
-  if (target.portal !== portal) return preferred
-  if (!target.accountHome && !canOpenPath(groups, target.path)) return home
+  if ((target.portal === 'staff' || target.portal === 'personal') && target.portal !== portal) return target.fullPath.replace(/^\/(staff|personal)/, home)
+  if (target.portal !== portal) return '/403'
+  if (!target.accountHome && !canOpenPath(groups, target.path)) return '/403'
+}
+
+export function portalBase(role: Account['role_code']): string {
+  return { R01: 'admin', R02: 'engineer', R03: 'service', R04: 'driver', R05: 'enterprise' }[role]
 }
