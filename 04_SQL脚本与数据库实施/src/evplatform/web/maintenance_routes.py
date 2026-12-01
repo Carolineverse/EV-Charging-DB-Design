@@ -38,7 +38,7 @@ def detail(work_order_id:int, account=Depends(require_permission('WORKORDER_VIEW
     if row is None:
         raise HTTPException(404, '工单不存在或不在当前查看范围')
     events = session.execute(text('''
-        SELECT action_code,occurred_at FROM dbo.OperationLog
+        SELECT action_code,occurred_at,CASE WHEN action_code='REASSIGN' THEN JSON_VALUE(after_data,'$.reason') END reason FROM dbo.OperationLog
         WHERE object_type='WorkOrder' AND object_id=:id ORDER BY occurred_at,log_id
     '''), {'id':str(work_order_id)}).mappings().all()
     reviews=session.execute(text("SELECT r.decision,r.review_evidence,r.device_recovery_evidence,r.reviewed_at,COALESCE(f.staff_name,a.username) reviewer_name FROM dbo.WorkOrderReview r JOIN dbo.SysAccount a ON a.account_id=r.reviewer_account_id LEFT JOIN dbo.StaffProfile f ON f.account_id=a.account_id WHERE r.work_order_id=:id ORDER BY r.review_id"),{'id':work_order_id}).mappings().all()
