@@ -93,7 +93,7 @@ _MENU_GROUPS = (
             {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE", "path":"/quotas", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "fleet-orders", "label": "车队订单明细", "permission": "FLEET_ORDER_VIEW", "path": "/fleet-orders", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key": "monthly-bills", "label": "企业月结账单", "permission": "MONTHLY_BILL_VIEW", "actions": ("ENTERPRISE_BILL_CONFIRM", "ENTERPRISE_PAYMENT_SUBMIT"), "path": "/monthly-bills", "ready_scopes": {"R05": "ENTERPRISE"}},
-            {"key": "enterprise-services", "label": "企业服务申请", "permission": "CORPORATE_SETTLEMENT_APPLY", "actions": ("ENTERPRISE_PRICE_APPLY",)},
+            {"key": "enterprise-services", "label": "企业服务申请", "permission": "CORPORATE_SETTLEMENT_APPLY", "actions": ("ENTERPRISE_PRICE_APPLY",), "any_permissions":("CORPORATE_SETTLEMENT_APPLY","ENTERPRISE_PRICE_APPLY"), "path":"/service-applications", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "enterprise-bill-handle", "label": "企业月结办理", "permission": "ENTERPRISE_BILL_HANDLE"},
             {"key": "invoice-appeals", "label": "个人发票申诉", "permission": "INVOICE_APPEAL_HANDLE"},
             {"key": "personal-invoice-handle", "label": "个人发票办理", "permission": "PERSONAL_INVOICE_HANDLE"},
@@ -123,9 +123,10 @@ def build_navigation(account: AccountContext) -> list[dict]:
             roles = item.get("roles")
             if roles and account.role_code not in roles:
                 continue
-            if not account.has_permission(item["permission"]):
+            permission = next((code for code in item.get("any_permissions", (item["permission"],)) if account.has_permission(code)), None)
+            if permission is None:
                 continue
-            scope = account.scope_for(item["permission"])
+            scope = account.scope_for(permission)
             ready_scope = item.get("ready_scopes", {}).get(account.role_code)
             implemented = item.get("implemented", False) or (ready_scope is not None and scope == ready_scope)
             path = item["path"] if implemented else f"/modules/{item['key']}"
@@ -133,7 +134,7 @@ def build_navigation(account: AccountContext) -> list[dict]:
                 "key": item["key"],
                 "label": item["label"],
                 "path": f"/{account.route_prefix}{path}",
-                "permission_code": item["permission"],
+                "permission_code": permission,
                 "data_scope": scope,
                 "implemented": implemented,
                 "action_permissions": [
