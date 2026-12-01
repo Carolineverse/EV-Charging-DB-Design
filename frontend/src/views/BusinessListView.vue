@@ -212,8 +212,8 @@ async function showOrder(id: string) {
       <el-table-column v-for="column in config.columns" :key="column.key" :label="column.label" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ format(row[column.key], column) }}</template>
       </el-table-column>
-      <el-table-column v-if="kind === 'workorders' && auth.hasPermission('WORKORDER_ACCEPT')" label="操作" width="120">
-        <template #default="{ row }"><el-button v-if="row.status === 'PENDING_ACCEPT'" type="primary" :loading="saving" @click="acceptOrder(String(row.work_order_id))">接单</el-button></template>
+      <el-table-column v-if="kind === 'workorders'" label="操作" width="120">
+        <template #default="{ row }"><router-link :to="`/${portalBase(auth.user!.role_code)}/workorders/${row.work_order_id}`" class="text-link">查看详情</router-link></template>
       </el-table-column>
       <el-table-column v-if="kind === 'orders'" label="账单" width="120"><template #default="{ row }"><el-button link type="primary" @click="showOrder(String(row.order_id))">费用明细</el-button></template></el-table-column>
       <el-table-column v-if="kind === 'monthlyBills' && auth.hasPermission('ENTERPRISE_BILL_CONFIRM')" label="操作" width="120">

@@ -29,8 +29,8 @@ B02,负责设备列表,/engineer/devices,/engineer/devices,R02,`DEVICE_VIEW / AS
 B03,设备详情,/engineer/devices/:id,—,R02,`DEVICE_VIEW / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 B04,设备监控,/engineer/monitoring,—,R02,`MONITORING_VIEW / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 B05,告警中心,/engineer/alarms,/engineer/alarms,R02,`ALARM_VIEW / ASSIGNED`；处理按钮需 `ALARM_HANDLE`。  ,ASSIGNED,GET /api/v1/alarms,,v_PendingAlarm;StaffStationAssignment,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
-B06,我的工单,/engineer/work-orders,/engineer/workorders,R02,`WORKORDER_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/v1/workorders, POST /api/v1/workorders/{id}/accept,WorkOrder;StaffStationAssignment,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
-B07,工单详情与维修处理,/engineer/work-orders/:id,—,R02,`WORKORDER_VIEW / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+B06,我的工单,/engineer/work-orders,/engineer/workorders,R02,`WORKORDER_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/v1/workorders, POST /api/v1/workorders/{id}/accept,WorkOrder;StaffStationAssignment,开发中,相关接口已验收，完整页面验收待补齐,接单后进入详情登记到场及维修结果，复核尚未接通
+B07,工单详情与维修处理,/engineer/work-orders/:id,/engineer/workorders/:id,R02,`WORKORDER_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/workorders/{id},POST /api/workorders/{id}/arrival; POST /api/workorders/{id}/repair,WorkOrder;Alarm;ChargingPile;StaffStationAssignment;OperationLog,开发中,回滚流程验收通过；详情只读浏览器验证,已实现至待复核；复核/首次派单迁移草案待审阅；未执行迁移
 B08,巡检记录,/engineer/inspections,—,R02,`INSPECTION_RECORD / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 B09,备件更换记录,/engineer/parts-replacements,—,R02,`PARTS_REPLACEMENT_RECORD / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 B10,设备变更申请,/engineer/device-change-applications,—,R02,`DEVICE_CHANGE_APPLY / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录

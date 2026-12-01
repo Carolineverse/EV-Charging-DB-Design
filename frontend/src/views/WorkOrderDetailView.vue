@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessageBox } from 'element-plus'
+import { request } from '../api'
+import { useAuthStore } from '../stores/auth'
+import { displayCell } from '../status'
+const route=useRoute()
+const auth=useAuthStore()
+type WorkOrder={work_order_id:string;status:string;station_name:string;address:string;pile_id:string;pile_status:string;gun_id:string|null;alarm_name:string;alarm_description:string;alarm_status:string;engineer_name:string;assigned_at:string;accepted_at:string|null;arrival_at:string|null;repaired_at:string|null;result:string|null;parts_replaced:string|null;accept_deadline:string;arrival_deadline:string|null}
+const data=ref<{workorder:WorkOrder;events:{action_code:string;occurred_at:string}[]}|null>(null)
+const error=ref('')
+const success=ref('')
+const busy=ref(false)
+const result=ref('')
+const parts=ref('')
+const states:Record<string,string>={PENDING_ACCEPT:'待接单',PENDING_ARRIVAL:'待到场',PROCESSING:'维修中',PENDING_REVIEW:'待复核',COMPLETED:'已完成',TERMINATED:'已终止'}
+const events:Record<string,string>={ACCEPTANCE_FIXTURE_CREATE:'建立工单',ACCEPT:'工程师接单',ARRIVAL:'登记到场',REPAIR_SUBMIT:'提交维修结果'}
+const editable=computed(()=>auth.user?.role_code==='R02' && auth.hasPermission('WORKORDER_UPDATE'))
+async function load(){
+  data.value=await request(`/api/workorders/${route.params.id}`)
+  result.value=data.value?.workorder.result??''
+  parts.value=data.value?.workorder.parts_replaced??''
+}
+async function refresh(){
+  if(busy.value)return
+  busy.value=true
+  try{await load();error.value=''}catch(e){error.value=e instanceof Error?e.message:'加载失败'}finally{busy.value=false}
+}
+async function act(action:'accept'|'arrival'|'repair'){
+  if(busy.value)return
+  if(action==='repair'&&!result.value.trim()){error.value='请填写故障原因、处理过程及验证结果';return}
+  const title={accept:'确认接单',arrival:'确认已到场',repair:'提交维修结果'}[action]
+  const message=action==='repair'?'提交后将进入待复核，维修记录不能直接覆盖。请核对处理结果和备件信息。':action==='arrival'?'请确认你已到达工单对应场站，系统将记录当前时间。':'接单后请按时前往场站处理。'
+  try{await ElMessageBox.confirm(message,title,{confirmButtonText:'确认',cancelButtonText:'取消'})}catch{return}
+  busy.value=true;error.value='';success.value=''
+  try{
+    await request(`/api/workorders/${route.params.id}/${action}`,{method:'POST',...(action==='repair'?{body:JSON.stringify({result:result.value.trim(),parts_replaced:parts.value.trim()})}:{})})
+    success.value={accept:'已接单，请前往场站',arrival:'已登记到场，可以开始维修',repair:'维修结果已提交，等待复核'}[action]
+    await load()
+  }catch(e){error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false}
+}
+onMounted(refresh)
+</script>
+<template>
+  <div class="maintenance-page" v-loading="busy">
+    <div class="panel-heading"><div><p class="eyebrow">MAINTENANCE</p><h1>维修工单 {{ route.params.id }}</h1></div><el-button @click="refresh" :disabled="busy">刷新</el-button></div>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
+    <el-alert v-if="success" :title="success" type="success" :closable="false" show-icon/>
+    <template v-if="data">
+      <section class="panel maintenance-section">
+        <div class="panel-heading"><h2>{{ data.workorder.alarm_name }}</h2><el-tag>{{ states[data.workorder.status] }}</el-tag></div>
+        <p>{{ data.workorder.station_name }} · {{ data.workorder.address }}</p>
+        <p class="muted">{{ data.workorder.alarm_description }}</p>
+        <el-descriptions :column="2">
+          <el-descriptions-item label="设备">{{ data.workorder.pile_id }}{{ data.workorder.gun_id ? ' / '+data.workorder.gun_id : '' }}</el-descriptions-item>
+          <el-descriptions-item label="当前设备状态">{{ displayCell(data.workorder.pile_status,'status') }}</el-descriptions-item>
+          <el-descriptions-item label="负责工程师">{{ data.workorder.engineer_name }}</el-descriptions-item>
+          <el-descriptions-item label="派单时间">{{ displayCell(data.workorder.assigned_at,'assigned_at') }}</el-descriptions-item>
+          <el-descriptions-item label="接单截止">{{ displayCell(data.workorder.accept_deadline,'accept_deadline') }}</el-descriptions-item>
+          <el-descriptions-item label="接单时间">{{ displayCell(data.workorder.accepted_at,'accepted_at') }}</el-descriptions-item>
+          <el-descriptions-item label="到场时间">{{ displayCell(data.workorder.arrival_at,'arrival_at') }}</el-descriptions-item>
+          <el-descriptions-item label="维修提交时间">{{ displayCell(data.workorder.repaired_at,'repaired_at') }}</el-descriptions-item>
+        </el-descriptions>
+        <el-button v-if="data.workorder.status==='PENDING_ACCEPT' && auth.hasPermission('WORKORDER_ACCEPT')" type="primary" @click="act('accept')">接收工单</el-button>
+        <el-button v-if="data.workorder.status==='PENDING_ARRIVAL' && editable" type="primary" @click="act('arrival')">登记已到场</el-button>
+      </section>
+      <section class="panel maintenance-section">
+        <h2>维修记录</h2>
+        <el-alert v-if="data.workorder.status==='PROCESSING' && !data.workorder.arrival_at" title="此历史工单缺少到场时间，请联系运营人员核对记录后再处理。" type="warning" :closable="false" show-icon/>
+        <form v-if="data.workorder.status==='PROCESSING' && !!data.workorder.arrival_at && editable" @submit.prevent="act('repair')" class="maintenance-form">
+          <label for="repair-result">故障原因、处理过程与验证结果</label><el-input id="repair-result" v-model="result" type="textarea" :rows="5" maxlength="1000" show-word-limit placeholder="填写实际检查情况、维修措施和验证结果"/>
+          <label for="repair-parts">更换备件（选填）</label><el-input id="repair-parts" v-model="parts" type="textarea" :rows="2" maxlength="300" show-word-limit placeholder="填写备件名称、规格及数量；未更换可留空"/>
+          <el-button type="primary" native-type="submit" :disabled="busy || !result.trim()">提交维修结果</el-button>
+        </form>
+        <template v-else><p class="maintenance-copy">{{ data.workorder.result || '尚未提交维修记录' }}</p><p class="muted">更换备件：{{ data.workorder.parts_replaced || '无记录' }}</p></template>
+        <el-alert v-if="data.workorder.status==='PENDING_REVIEW'" title="维修记录已提交，等待复核。设备是否恢复以核验结果为准。" type="info" :closable="false" show-icon/>
+      </section>
+      <section class="panel maintenance-section"><h2>处理记录</h2><div v-for="(event,index) in data.events" :key="index" class="charge-command"><span>{{ events[event.action_code] || event.action_code }}</span><span>{{ displayCell(event.occurred_at,'occurred_at') }}</span></div><el-empty v-if="!data.events.length" description="暂无处理记录"/></section>
+    </template>
+  </div>
+</template>
+<style scoped>
+.maintenance-page{max-width:1100px;margin:auto}.maintenance-section{margin-top:24px;padding:28px}.maintenance-section h2{font-size:18px;margin:0 0 22px}.maintenance-section>p{line-height:1.8;font-size:14px}.maintenance-form{display:grid;gap:16px;max-width:760px}.maintenance-form label{font-size:14px}.maintenance-form .el-button{justify-self:start}.maintenance-copy{white-space:pre-wrap}.maintenance-section .el-descriptions{margin:24px 0}
+@media(max-width:650px){.maintenance-section{padding:20px}}
+</style>

@@ -9,6 +9,7 @@ from evplatform.web.routes import router
 from evplatform.web.business_routes import router as business_router
 from evplatform.web.charging_routes import router as charging_router
 from evplatform.web.security import TokenService
+from evplatform.web.maintenance_routes import router as maintenance_router
 
 
 def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) -> FastAPI:
@@ -35,6 +36,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
         app.include_router(router, prefix=prefix)
         app.include_router(business_router, prefix=prefix)
         app.include_router(charging_router, prefix=prefix)
+        app.include_router(maintenance_router, prefix=prefix)
     return app
 
 
