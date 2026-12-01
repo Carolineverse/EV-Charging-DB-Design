@@ -180,7 +180,8 @@ def quota_options(account=Depends(QUOTAS),session=Depends(get_session)):
     rows=session.execute(text("""SELECT f.fleet_member_id,f.member_no,COALESCE(u.real_name,N'未填写姓名') member_name
         FROM dbo.FleetMember f JOIN dbo.UserProfile u ON u.user_id=f.user_id AND u.status='ACTIVE'
         WHERE f.enterprise_id=:id AND f.joined_at<=SYSDATETIME() AND f.left_at IS NULL ORDER BY f.fleet_member_id"""),{'id':account.enterprise_id}).mappings().all()
-    return {'members':[values(r) for r in rows]}
+    minimum=session.execute(text('SELECT DATEFROMPARTS(YEAR(SYSDATETIME()),MONTH(SYSDATETIME()),1)')).scalar_one()
+    return {'members':[values(r) for r in rows],'minimum_month':minimum.strftime('%Y-%m')}
 
 @router.get('/enterprise/quotas')
 def quotas(page:int=Query(1,ge=1),size:int=Query(20,ge=1,le=100),account=Depends(QUOTAS),session=Depends(get_session)):

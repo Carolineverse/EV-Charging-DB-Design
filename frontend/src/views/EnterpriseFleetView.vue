@@ -9,11 +9,12 @@ const props=defineProps<{kind:'members'|'bindings'|'quotas'}>()
 type Row=Record<string,string|number|null>
 type Page={items:Row[];total:number;page:number}
 const data=ref<Page>({items:[],total:0,page:1})
-const options=ref<{cards:Row[];vehicles:Row[];members:Row[]}>({cards:[],vehicles:[],members:[]})
+const options=ref<{cards:Row[];vehicles:Row[];members:Row[];minimum_month?:string}>({cards:[],vehicles:[],members:[]})
 const endpoint=computed(()=>`/api/enterprise/${({members:'fleet-members',bindings:'vehicle-bindings',quotas:'quotas'})[props.kind]}`)
 const title=computed(()=>({members:'车队成员管理',bindings:'车辆绑定',quotas:'月度用车额度'})[props.kind])
 const busy=ref(false),error=ref(''),success=ref('')
 const month=new Date();month.setMinutes(month.getMinutes()-month.getTimezoneOffset())
+const minimumMonth=ref(month.toISOString().slice(0,7))
 const form=reactive({enterprise_card_id:'',vehicle_id:'',fleet_member_id:'',quota_month:month.toISOString().slice(0,7),quota_amount:''})
 let requestId=crypto.randomUUID(),version=0
 watch(()=>JSON.stringify(form),()=>{requestId=crypto.randomUUID()},{flush:'sync'})
@@ -26,11 +27,15 @@ async function load(page=1){
  const opts=kind==='members'?null:await request<Partial<typeof options.value>>(`${path}/options`)
  if(v!==version)return
  data.value=rows;options.value={cards:[],vehicles:[],members:[],...opts}
+ if(opts?.minimum_month){minimumMonth.value=opts.minimum_month;if(form.quota_month<minimumMonth.value)form.quota_month=minimumMonth.value}
+ if(!options.value.members.some(m=>m.fleet_member_id===form.fleet_member_id))form.fleet_member_id=''
 }
 async function refresh(page=1){if(busy.value)return;busy.value=true;error.value='';try{await load(page)}catch(e){error.value=e instanceof Error?e.message:'读取失败'}finally{busy.value=false}}
 const amountValid=(v:string)=>/^\d+(\.\d{1,2})?$/.test(v)&&Number(v)>=0&&Number(v)<=9999999999.99
 async function create(){
  if(busy.value)return
+ if(props.kind==='quotas'&&form.quota_month<minimumMonth.value){error.value='只能设置当月及未来月份额度';return}
+ if(!options.value.members.some(m=>m.fleet_member_id===form.fleet_member_id)){error.value='请选择当前企业的有效车队成员';return}
  if(!form.fleet_member_id||(props.kind==='bindings'&&(!form.enterprise_card_id||!form.vehicle_id))||(props.kind==='quotas'&&(!form.quota_month||!amountValid(form.quota_amount)))){error.value='请完整填写资料，金额须非负且最多两位小数';return}
  const kind=props.kind,path=endpoint.value,body=kind==='bindings'?{request_id:requestId,enterprise_card_id:form.enterprise_card_id,vehicle_id:form.vehicle_id,fleet_member_id:form.fleet_member_id}:{request_id:requestId,fleet_member_id:form.fleet_member_id,quota_month:form.quota_month+'-01',quota_amount:form.quota_amount}
  const name=options.value.members.find(x=>x.fleet_member_id===form.fleet_member_id)?.member_name||form.fleet_member_id
@@ -77,7 +82,7 @@ onMounted(()=>refresh())
    <label v-if="kind==='bindings'">企业卡<el-select v-model="form.enterprise_card_id" placeholder="选择本企业卡" filterable><el-option v-for="c in options.cards" :key="String(c.enterprise_card_id)" :value="String(c.enterprise_card_id)" :label="`${c.card_no} · ${c.enterprise_card_id}`"/></el-select></label>
    <label v-if="kind==='bindings'">车辆<el-select v-model="form.vehicle_id" placeholder="选择本企业车辆" filterable><el-option v-for="v in options.vehicles" :key="String(v.vehicle_id)" :value="String(v.vehicle_id)" :label="`${v.vehicle_model} · ${v.vehicle_id}`"/></el-select></label>
    <label>用车成员<el-select v-model="form.fleet_member_id" placeholder="选择有效成员" filterable><el-option v-for="m in options.members" :key="String(m.fleet_member_id)" :value="String(m.fleet_member_id)" :label="`${m.member_name} · ${m.member_no||m.fleet_member_id}`"/></el-select></label>
-   <label v-if="kind==='quotas'">额度月份<input v-model="form.quota_month" type="month" required/></label><label v-if="kind==='quotas'">额度 / 元<el-input v-model="form.quota_amount" placeholder="0.00" maxlength="13"/></label>
+   <label v-if="kind==='quotas'">额度月份<input v-model="form.quota_month" type="month" :min="minimumMonth" required/></label><label v-if="kind==='quotas'">额度 / 元<el-input v-model="form.quota_amount" placeholder="0.00" maxlength="13"/></label>
    <el-button native-type="submit" type="primary" :disabled="busy">{{ kind==='bindings'?'确认绑定':'保存额度' }}</el-button>
   </form><p class="muted">{{ kind==='bindings'?'绑定立即生效，卡片和车辆已有有效或未来绑定时不能重复绑定。车辆以内部编号及车型识别。':'仅可设置当月及未来月份。同一成员同一月份已有额度时，请在下方调整。' }}</p></section>
   <section class="panel section"><h2>{{ kind==='members'?'成员及退队记录':kind==='bindings'?'绑定历史':'额度记录' }}</h2>
