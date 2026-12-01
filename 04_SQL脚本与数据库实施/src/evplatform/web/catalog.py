@@ -42,7 +42,7 @@ _MENU_GROUPS = (
             {"key": "inspections", "label": "巡检与备件记录", "permission": "INSPECTION_RECORD", "actions": ("PARTS_REPLACEMENT_RECORD",)},
             {"key": "staff-stations", "label": "员工场站分配", "permission": "STAFF_STATION_MANAGE", "path": "/staff-stations", "ready_scopes": {"R01":"ALL"}},
             {"key": "duty", "label": "工程师值班", "permission": "DUTY_MANAGE", "path": "/duties", "ready_scopes": {"R01":"ALL"}},
-            {"key": "assignments", "label": "业务事项分派", "permission": "ASSIGNMENT_MANAGE"},
+            {"key": "assignments", "label": "业务事项分派", "permission": "ASSIGNMENT_MANAGE", "path":"/service-assignments", "ready_scopes":{"R01":"ALL"}},
         ),
     },
     {
@@ -57,7 +57,8 @@ _MENU_GROUPS = (
         "group": "订单与充电",
         "items": (
             {"key": "orders", "label": "充电订单", "permission": "ORDER_VIEW", "actions": ("CHARGING_EXCEPTION_HANDLE",), "path": "/orders", "ready_scopes": {"R04": "SELF", "R03": "ASSIGNED"}},
-            {"key": "refunds", "label": "退款处理", "permission": "REFUND_HANDLE"},
+            {"key":"order-exceptions", "label":"订单异常处理", "permission":"CHARGING_EXCEPTION_HANDLE", "path":"/order-exceptions", "ready_scopes":{"R03":"ASSIGNED"}},
+            {"key": "refunds", "label": "退款处理", "permission": "REFUND_HANDLE", "path":"/refunds", "ready_scopes":{"R03":"ASSIGNED"}},
             {"key": "charging-start", "label": "开始充电", "permission": "CHARGING_START", "path": "/charging/start", "ready_scopes": {"R04": "SELF"}},
             {"key": "charging-progress", "label": "当前充电进度", "permission": "CHARGING_PROGRESS_VIEW", "actions": ("CHARGING_STOP",), "path": "/charging/current", "ready_scopes": {"R04": "SELF"}},
             {"key": "payments", "label": "支付记录", "permission": "PAYMENT_EXECUTE"},

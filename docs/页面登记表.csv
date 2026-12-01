@@ -1,4 +1,4 @@
-﻿页面ID,页面名称,建议路由,当前路由,角色,权限说明,数据范围,查询API,写入API,实际数据对象,状态,测试,备注
+页面ID,页面名称,建议路由,当前路由,角色,权限说明,数据范围,查询API,写入API,实际数据对象,状态,测试,备注
 P00,登录页,/login,/login,五角色,各卡片分别校验,SELF, GET /api/v1/auth/me,POST /api/v1/auth/login,SysAccount;SysRole;RolePermission;SysPermission,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
 P01,403 无权限页,/403,/403,五角色,各卡片分别校验,SELF,,,—,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
 P02,404 页面,/404,/404,五角色,各卡片分别校验,SELF,,,—,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
@@ -17,7 +17,7 @@ A11,告警中心,/admin/alarms,/admin/alarms,R01,`ALARM_VIEW / ALL`。  ,ALL,GET
 A12,工单中心,/admin/work-orders,/admin/workorders; /admin/workorders/:id,R01,`WORKORDER_VIEW / ALL`。  ,ALL,GET /api/workorders; GET /api/workorders/{id},POST /api/workorders/{id}/review; POST /api/workorders/{id}/reassign; POST /api/workorders/{id}/urge,WorkOrder;WorkOrderReview;Alarm;DeviceStatusHistory,开发中,相关接口已验收，完整页面验收待补齐,人工催办、转派、复核已接通；响应升级服务已实现但默认关闭，历史处置与现场交接待开发
 A13,员工场站分配,/admin/staff-station-assignments,/admin/staff-stations,R01,`STAFF_STATION_MANAGE / ALL`。  ,ALL,GET /api/admin/staff-stations; GET /api/admin/staff-stations/options,POST /api/admin/staff-stations,StaffStationAssignment;StaffProfile;ChargingStation;OperationLog,开发中,新增/重叠/防重/越权回滚验收通过,新增及分页已接通，结束分配和历史修订待开发
 A14,工程师值班计划,/admin/duty-schedules,/admin/duties,R01,`DUTY_MANAGE / ALL`。  ,ALL,GET /api/admin/duties; GET /api/admin/duties/options,POST /api/admin/duties; POST /api/admin/duties/{id}/availability,EngineerDutySchedule;StaffProfile;OperationLog,开发中,排班/重叠/防重/派单候选联动验收通过,新增与接单状态切换已接通，取消班次待开发
-A15,业务分派中心,/admin/assignments,—,R01,`ASSIGNMENT_MANAGE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+A15,业务分派中心,/admin/assignments,/admin/service-assignments,R01,`ASSIGNMENT_MANAGE / ALL`。  ,ALL,GET /api/v1/admin/service-assignments; GET /api/v1/admin/service-assignments/options,POST /api/v1/admin/service-assignments,ServiceCaseAssignment;ChargingOrder;SysAccount;StaffProfile;RolePermission;OperationLog,开发中,新增/重试/时间重叠/角色隔离回滚验收通过,已接ORDER_EXCEPTION和REFUND新增/查询；其余事项及撤销转派待开发
 A16,设备变更审核,/admin/device-change-reviews,—,R01,`DEVICE_CHANGE_REVIEW / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 A17,结算台账,/admin/settlements,/admin/settlements,R01,`SETTLEMENT_VIEW / ALL`。  ,ALL,GET /api/v1/settlements,,v_SettlementLedger,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
 A18,结算调整审批,/admin/settlement-adjustments,—,R01,`SETTLEMENT_ADJUST_APPROVE / ALL`。  ,ALL,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
@@ -39,8 +39,8 @@ C01,客服与结算工作台,/service/dashboard,/service/dashboard,R03,各卡片
 C02,我的待办,/service/tasks,—,R03,各卡片分别校验,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 C03,客户档案,/service/customers,—,R03,`CUSTOMER_PROFILE_MANAGE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 C04,订单查询,/service/orders,/service/orders,R03,`ORDER_VIEW / ASSIGNED`。  ,ASSIGNED,GET /api/v1/orders; GET /api/v1/orders/{id},,ChargingOrder;ServiceCaseAssignment;v_BOrderFeeSegments,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
-C05,订单异常处理,/service/order-exceptions,—,R03,`CHARGING_EXCEPTION_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
-C06,退款处理,/service/refunds,—,R03,`REFUND_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
+C05,订单异常处理,/service/order-exceptions,/service/order-exceptions; /service/order-exceptions/:id,R03,`CHARGING_EXCEPTION_HANDLE / ASSIGNED`。  ,ASSIGNED,GET /api/v1/service/order-exceptions; GET /api/v1/orders/{id}/exception-context,POST /api/v1/orders/{id}/exception-actions,ServiceCaseAssignment;ChargingOrder;OrderCommand;ChargingMeterSample;OperationLog,开发中,独立分派/证据/意见重试与冲突回滚验收通过,证据查看与意见登记已实现；不自动修改设备及费用
+C06,退款处理,/service/refunds,/service/refunds; /service/refunds/:id,R03,`REFUND_HANDLE / ASSIGNED`。  ,ASSIGNED,GET /api/v1/service/refund-orders; GET /api/v1/orders/{id}/refund-context,POST /api/v1/orders/{id}/refunds; POST /api/v1/refunds/{id}/execute,ServiceCaseAssignment;ChargingOrder;PaymentRecord;RefundRecord;UserWallet;WalletTransaction;OperationLog,开发中,原钱包/限额/重试/到期/角色隔离真实数据库回滚验收通过,已实现个人余额退款登记及执行；外部渠道/取消/结算退款扣回待开发
 C07,人工告警创建,/service/manual-alarms,—,R03,`ALARM_CREATE_MANUAL / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 C08,客户反馈处理,/service/feedback,—,R03,`FEEDBACK_HANDLE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 C09,活动管理,/service/promotions,—,R03,`PROMOTION_CREATE / ASSIGNED`。  ,ASSIGNED,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
