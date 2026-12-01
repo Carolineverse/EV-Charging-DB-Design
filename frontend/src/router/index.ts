@@ -26,6 +26,7 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        { path: 'tariffs', component: () => import('../views/TariffView.vue'), meta: { title: '计费规则' } },
         { path: '', component: () => import('../views/DashboardView.vue'), meta: { title: '账号工作区', accountHome: true } },
         { path: 'dashboard', component: () => import('../views/DashboardView.vue'), meta: { title: '工作台' } },
         { path: 'stations', component: () => import('../views/StationsView.vue'), meta: { title: '场站信息' } },

@@ -22,6 +22,7 @@ from evplatform.web.enterprise_application_routes import router as enterprise_ap
 from evplatform.web.enterprise_review_routes import router as enterprise_review_router
 from evplatform.web.enterprise_payment_routes import router as enterprise_payment_router
 from evplatform.web.security import TokenService
+from evplatform.web.tariff_routes import router as tariff_router
 from evplatform.web.maintenance_routes import router as maintenance_router
 
 
@@ -46,6 +47,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
     app.state.session_factory = session_factory
     app.state.token_service = TokenService(auth_secret or os.environ.get("EV_AUTH_SECRET") or secrets.token_bytes(48))
     for prefix in ("/api", "/api/v1"):
+        app.include_router(tariff_router, prefix=prefix)
         app.include_router(router, prefix=prefix)
         app.include_router(business_router, prefix=prefix)
         app.include_router(charging_router, prefix=prefix)

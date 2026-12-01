@@ -26,7 +26,7 @@ _MENU_GROUPS = (
     {
         "group": "运营配置",
         "items": (
-            {"key": "tariffs", "label": "计费规则", "permission": "TARIFF_MANAGE"},
+            {"key": "tariffs", "label": "计费规则", "permission": "TARIFF_MANAGE", "roles": ("R01",), "path":"/tariffs", "ready_scopes":{"R01":"ALL"}},
             {"key": "promotion-review", "label": "活动审核", "permission": "PROMOTION_REVIEW"},
             {"key": "promotion-create", "label": "创建活动", "permission": "PROMOTION_CREATE"},
             {"key": "promotion-issue", "label": "发放优惠券", "permission": "PROMOTION_ISSUE"},
