@@ -34,6 +34,7 @@ const router = createRouter({
         { path: 'wallet', component: () => import('../views/WalletView.vue'), meta: { title: '账户余额' } },
         { path: 'fleet-orders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'fleetOrders' }, meta: { title: '车队订单明细' } },
         { path: 'monthly-bills', component: () => import('../views/BusinessListView.vue'), props: { kind: 'monthlyBills' }, meta: { title: '企业月结账单' } },
+        { path: 'monthly-bills/:id', component: () => import('../views/EnterpriseBillDetailView.vue'), meta: { title: '企业账单详情', parentPage: 'monthly-bills' } },
         { path: 'orders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'orders' }, meta: { title: '我的充电订单' } },
         { path: 'orders/:id(\\d+)', component: () => import('../views/OrderDetailView.vue'), meta: { title: '订单详情', parentPage: 'orders' } },
         { path: 'charging/start', component: () => import('../views/ChargingView.vue'), meta: { title: '开始充电' } },
