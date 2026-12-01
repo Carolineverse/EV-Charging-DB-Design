@@ -39,7 +39,11 @@ WITH order_context AS
                AS service_base,
            SUM(d.free_service_fee) AS free_service_fee_total,
            SUM(CASE
-               WHEN r.rule_version_id <> o.startup_rule_version_id
+               WHEN (o.order_type <> 'PERSONAL' AND r.rule_version_id <> o.startup_rule_version_id)
+                 OR (o.order_type = 'PERSONAL' AND (
+                     v.status <> 'ACTIVE' OR v.effective_from > d.segment_start
+                     OR (v.effective_to IS NOT NULL AND d.segment_end > v.effective_to)
+                     OR personal_versions.match_count <> 1))
                  OR v.rule_version_id IS NULL
                  OR v.station_id <> o.opening_station_id
                  OR (o.order_type = 'PERSONAL' AND v.enterprise_id IS NOT NULL)
@@ -51,6 +55,12 @@ WITH order_context AS
     INNER JOIN dbo.OrderFeeDetail AS d ON d.order_id = o.order_id
     INNER JOIN dbo.BillingRule AS r ON r.billing_rule_id = d.billing_rule_id
     LEFT JOIN dbo.BillingRuleVersion AS v ON v.rule_version_id = r.rule_version_id
+    OUTER APPLY (
+        SELECT COUNT(*) AS match_count FROM dbo.BillingRuleVersion candidate
+        WHERE candidate.station_id = o.opening_station_id AND candidate.enterprise_id IS NULL
+          AND candidate.status = 'ACTIVE' AND candidate.effective_from < d.segment_end
+          AND (candidate.effective_to IS NULL OR candidate.effective_to > d.segment_start)
+    ) AS personal_versions
     GROUP BY o.order_id
 ), payment_by_order AS
 (

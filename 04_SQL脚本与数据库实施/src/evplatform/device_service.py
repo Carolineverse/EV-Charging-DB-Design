@@ -15,6 +15,7 @@ from sqlalchemy import text
 from evplatform.billing import PricingError, price_order
 from evplatform.charging import finish_command, lock_order, require_local_device, server_time, set_occupancy
 from evplatform.db import SessionLocal
+from evplatform.pricing_v4_preview import Rate, Version, SegmentError, preview
 from evplatform.services import log_operation
 
 logger = logging.getLogger(__name__)
@@ -86,7 +87,8 @@ def capture(session, order, at, ending=False):
         raise DeviceDataError("设备时间倒退，已暂停处理")
     report = None
     if at > latest["collected_at"]:
-        for point in sample_points(rules_for(session, order), latest["collected_at"], at):
+        # A tariff boundary is a billing fact, not an additional meter report.
+        for point in (at,):
             # Local adapter has a known constant 30 kW output; derive the cumulative
             # register from the original start, avoiding per-tick rounding drift.
             seconds = Decimal(str((point - order["start_time"]).total_seconds()))
@@ -148,45 +150,90 @@ def process_order(session, order_id, at):
             capture(session, order, at)
 
 
+def confirmed_meter_energy(order, samples):
+    """Validate the complete session before allocating its confirmed total energy."""
+    if (not samples or samples[0]["sample_type"] != "START"
+            or samples[-1]["sample_type"] != "END"):
+        raise DeviceDataError("缺少完整的启动或结束读数，核价已暂停")
+    if (samples[0]["collected_at"] != order["start_time"]
+            or samples[-1]["collected_at"] != order["end_time"]):
+        raise DeviceDataError("起止读数与订单确认时间不一致")
+    device_session = samples[0]["device_session_no"]
+    for index, sample in enumerate(samples):
+        if (not device_session or sample["device_session_no"] != device_session
+                or sample["order_id"] != order["order_id"]
+                or sample["validation_status"] != "VALID"):
+            raise DeviceDataError("计量读数不属于同一有效充电会话")
+        expected_kind = "START" if index == 0 else "END" if index == len(samples)-1 else "PERIODIC"
+        if sample["sample_type"] != expected_kind:
+            raise DeviceDataError("启动、周期或结束读数顺序异常")
+        value = sample["cumulative_kwh"]
+        if not isinstance(value, Decimal) or not value.is_finite() or value < 0:
+            raise DeviceDataError("累计电表读数非法")
+        if index:
+            previous = samples[index-1]
+            if (sample["collected_at"] < previous["collected_at"]
+                    or value < previous["cumulative_kwh"]):
+                raise DeviceDataError("设备时间或累计电表读数倒退")
+            if sample["collected_at"] == previous["collected_at"] and value != previous["cumulative_kwh"]:
+                raise DeviceDataError("同一时间存在不一致的计量读数")
+    energy = samples[-1]["cumulative_kwh"] - samples[0]["cumulative_kwh"]
+    if energy != order["energy_kwh"]:
+        raise DeviceDataError("起止电表差值与订单核定电量不一致")
+    return energy
+
+
+def pricing_versions(session, order):
+    versions = session.execute(text("""
+        SELECT * FROM dbo.BillingRuleVersion WITH (HOLDLOCK)
+        WHERE station_id=:station AND enterprise_id IS NULL AND status='ACTIVE'
+          AND effective_from<=:end AND (effective_to IS NULL OR effective_to>:start)
+    """), {"station": order["opening_station_id"], "start": order["start_time"], "end": order["end_time"]}).mappings().all()
+    result = []
+    for version in versions:
+        rules = session.execute(text("SELECT * FROM dbo.BillingRule WITH (HOLDLOCK) WHERE rule_version_id=:id"),
+                                {"id": version["rule_version_id"]}).mappings().all()
+        rates = tuple(Rate(r["billing_rule_id"], r["period_start_time"], r["period_end_time"],
+                           r["electricity_price"], r["service_price"]) for r in rules)
+        result.append(Version(version["rule_version_id"], version["station_id"], version["enterprise_id"],
+                              version["effective_from"], version["effective_to"], rates,
+                              version["free_minutes"], version["minimum_amount"], version["status"]))
+    return tuple(result)
+
+
 def price_completed(session, order_id):
     order = lock_order(session, order_id)
     if order["status"] != "PENDING_PAYMENT" or order["priced_at"] is not None:
         return
-    version = session.execute(text("SELECT free_minutes FROM dbo.BillingRuleVersion WHERE rule_version_id=:id"), {"id": order["startup_rule_version_id"]}).scalar_one()
-    if version:
-        raise DeviceDataError("当前设备计量分段尚未接入免费时长规则，请联系运营人员")
-    existing = session.execute(text("SELECT COUNT(*) FROM dbo.OrderFeeDetail WHERE order_id=:id"), {"id": order_id}).scalar_one()
+    samples = session.execute(text("""
+        SELECT * FROM dbo.ChargingMeterSample WITH (HOLDLOCK)
+        WHERE order_id=:id AND validation_status='VALID' ORDER BY collected_at,sample_id
+    """), {"id": order_id}).mappings().all()
+    energy = confirmed_meter_energy(order, samples)
+    try:
+        calculated = preview(start=order["start_time"], end=order["end_time"], energy=energy,
+                             station_id=order["opening_station_id"], versions=pricing_versions(session, order),
+                             startup_version_id=order["startup_rule_version_id"])
+    except SegmentError as exc:
+        raise DeviceDataError(str(exc)) from exc
+    expected = [(s.rule_id, s.start, s.end, s.energy, s.free_service) for s in calculated.segments]
+    existing = session.execute(text("""
+        SELECT billing_rule_id,segment_start,segment_end,segment_energy_kwh,free_service_fee
+        FROM dbo.OrderFeeDetail WITH (UPDLOCK,HOLDLOCK) WHERE order_id=:id
+        ORDER BY segment_start,order_fee_detail_id
+    """), {"id": order_id}).all()
+    if existing and [tuple(row) for row in existing] != expected:
+        raise DeviceDataError("已有费用明细与确认计量不一致，请人工核对；未覆盖原记录")
     if not existing:
-        samples = session.execute(text("""
-            SELECT * FROM dbo.ChargingMeterSample WHERE order_id=:id AND validation_status='VALID'
-            ORDER BY collected_at,sample_id
-        """), {"id": order_id}).mappings().all()
-        if not samples or samples[0]["sample_type"] != "START" or samples[-1]["sample_type"] != "END":
-            raise DeviceDataError("缺少完整的启动或结束读数，核价已暂停")
-        rules = rules_for(session, order)
-        segments = []
-        for left, right in zip(samples, samples[1:]):
-            energy = right["cumulative_kwh"] - left["cumulative_kwh"]
-            if energy < 0:
-                raise DeviceDataError("累计电表读数倒退，核价已暂停")
-            if left["collected_at"] == right["collected_at"]:
-                if energy != 0:
-                    raise DeviceDataError("同一时间存在不一致的计量读数")
-                continue
-            rule = interval_rule(rules, left["collected_at"], right["collected_at"])
-            if segments and segments[-1]["rule"] == rule["billing_rule_id"]:
-                segments[-1]["end"] = right["collected_at"]
-                segments[-1]["energy"] += energy
-            else:
-                segments.append({"rule": rule["billing_rule_id"], "begin": left["collected_at"], "end": right["collected_at"], "energy": energy})
-        if not segments:
-            raise DeviceDataError("有效充电时长不足，核价已暂停")
-        for segment in segments:
+        for rule, begin, end, allocated, free in expected:
             session.execute(text("""
                 INSERT dbo.OrderFeeDetail(order_id,billing_rule_id,segment_start,segment_end,segment_energy_kwh,free_service_fee)
-                VALUES(:id,:rule,:begin,:end,:energy,0)
-            """), {"id": order_id, **segment})
-    price_order(session, order_id=order_id)
+                VALUES(:id,:rule,:begin,:end,:energy,:free)
+            """), {"id": order_id, "rule": rule, "begin": begin, "end": end, "energy": allocated, "free": free})
+    priced = price_order(session, order_id=order_id)
+    if (priced.electricity_base, priced.service_base, priced.free_service_fee, priced.minimum_adjustment, priced.payable_amount) != (
+            calculated.electricity, calculated.service, calculated.free_service, calculated.minimum_adjustment, calculated.payable):
+        raise DeviceDataError("数据库核价与分段计算结果不一致，本次核价须回滚")
     log_operation(session, "B", "ChargingOrder", order_id, "CHARGING_PRICED", actor_type="SYSTEM")
 
 

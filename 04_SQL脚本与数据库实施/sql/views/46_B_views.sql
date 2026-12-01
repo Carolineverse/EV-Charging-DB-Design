@@ -14,7 +14,15 @@ SELECT o.order_id,
        d.billing_rule_id,
        r.rule_version_id AS fee_rule_version_id,
        CONVERT(BIT, CASE
-           WHEN v.rule_version_id IS NOT NULL
+           WHEN o.order_type = 'PERSONAL' AND v.rule_version_id IS NOT NULL
+            AND v.station_id = o.opening_station_id AND v.enterprise_id IS NULL
+            AND v.status = 'ACTIVE' AND v.effective_from <= d.segment_start
+            AND (v.effective_to IS NULL OR d.segment_end <= v.effective_to)
+            AND (SELECT COUNT(*) FROM dbo.BillingRuleVersion candidate
+                 WHERE candidate.station_id = o.opening_station_id AND candidate.enterprise_id IS NULL
+                   AND candidate.status = 'ACTIVE' AND candidate.effective_from < d.segment_end
+                   AND (candidate.effective_to IS NULL OR candidate.effective_to > d.segment_start)) = 1 THEN 1
+           WHEN o.order_type <> 'PERSONAL' AND v.rule_version_id IS NOT NULL
             AND r.rule_version_id = o.startup_rule_version_id
             AND v.station_id = o.opening_station_id THEN 1 ELSE 0
        END) AS rule_version_matches,
@@ -35,7 +43,7 @@ FROM dbo.OrderFeeDetail AS d
 INNER JOIN dbo.ChargingOrder AS o ON o.order_id = d.order_id
 INNER JOIN dbo.BillingRule AS r ON r.billing_rule_id = d.billing_rule_id
 LEFT JOIN dbo.BillingRuleVersion AS v
-    ON v.rule_version_id = o.startup_rule_version_id;
+    ON v.rule_version_id = r.rule_version_id;
 GO
 
 -- B V06: 一订单一行的支付/退款凭据汇总。

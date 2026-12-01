@@ -100,7 +100,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer) })
         </section>
         <section class="panel charge-price"><p class="section-kicker">02 / 确认价格</p><h2>分时计费，明白充电</h2>
           <template v-if="offer"><p>{{ offer.station_name }} · {{ offer.label }}</p><el-table :data="offer.tariffs"><el-table-column prop="period_type" label="时段" width="65"/><el-table-column label="时间" min-width="135"><template #default="{row}">{{ row.period_start_time.slice(0,5) }}–{{ row.period_end_time.slice(0,5) }}</template></el-table-column><el-table-column prop="electricity_price" label="电价"/><el-table-column prop="service_price" label="服务费"/></el-table>
-            <p class="charge-price-note">电价及服务费单位为元/kWh，按分时电量计算。<br>起步金额 <strong>{{ offer.minimum_amount }} 元</strong>，启动时锁定计费版本。</p>
+            <p class="charge-price-note">电价及服务费单位为元/kWh，按充电期间各时段生效的价格分段计算。<br>起步金额 <strong>{{ offer.minimum_amount }} 元</strong>，免费服务时长 <strong>{{ offer.free_minutes }} 分钟</strong>，两项均沿用启动时确认的规则。</p>
             <el-button type="primary" size="large" :loading="busy" :disabled="offer.status !== 'IDLE' || loading" @click="start">确认价格并开始充电</el-button>
           </template><el-empty v-else description="请先选择充电枪" />
         </section>

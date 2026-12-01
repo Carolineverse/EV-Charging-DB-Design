@@ -149,7 +149,17 @@ BEGIN
     IF EXISTS (
         SELECT 1
         FROM #FeeSegments
-        WHERE rule_version_id <> @startup_rule_version_id
+        WHERE (@priced_at IS NULL AND (NOT EXISTS (
+                SELECT 1 FROM dbo.BillingRuleVersion v WITH (HOLDLOCK)
+                WHERE v.rule_version_id = #FeeSegments.rule_version_id
+                  AND v.station_id = @opening_station_id AND v.enterprise_id IS NULL
+                  AND v.status = 'ACTIVE' AND v.effective_from <= #FeeSegments.segment_start
+                  AND (v.effective_to IS NULL OR #FeeSegments.segment_end <= v.effective_to)
+              )
+           OR (SELECT COUNT(*) FROM dbo.BillingRuleVersion v WITH (HOLDLOCK)
+               WHERE v.station_id = @opening_station_id AND v.enterprise_id IS NULL AND v.status = 'ACTIVE'
+                 AND v.effective_from < #FeeSegments.segment_end
+                 AND (v.effective_to IS NULL OR v.effective_to > #FeeSegments.segment_start)) <> 1))
            OR NOT (
                 (period_start_time < period_end_time
                  AND CONVERT(date, segment_start) = CONVERT(date, segment_end)
@@ -234,10 +244,10 @@ BEGIN
              ELSE 0 END;
     SET @gross_amount = @electricity_base + @service_base + @minimum_adjustment;
 
-    IF @discount_amount > @gross_amount
+    IF @discount_amount > CASE WHEN @priced_at IS NULL THEN @service_base + @minimum_adjustment ELSE @gross_amount END
     BEGIN
         SELECT 'DISCOUNT_INVALID' AS result_code,
-               N'优惠金额不得超过订单优惠前总额。' AS message;
+               N'平台券不得抵扣电费或超过服务费及起步补差。' AS message;
         RETURN;
     END;
 
