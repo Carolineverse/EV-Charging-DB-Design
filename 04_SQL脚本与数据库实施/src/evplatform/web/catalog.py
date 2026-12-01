@@ -86,9 +86,9 @@ _MENU_GROUPS = (
         "group": "企业服务",
         "items": (
             {"key": "enterprise-cards", "label": "企业卡管理", "permission": "ENTERPRISE_CARD_MANAGE", "path": "/enterprise-cards", "ready_scopes": {"R05": "ENTERPRISE"}},
-            {"key": "vehicle-bindings", "label": "车辆绑定", "permission": "VEHICLE_BIND"},
-            {"key": "drivers", "label": "车队成员管理", "permission": "DRIVER_MANAGE"},
-            {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE"},
+            {"key": "vehicle-bindings", "label": "车辆绑定", "permission": "VEHICLE_BIND", "path":"/vehicles/bindings", "ready_scopes":{"R05":"ENTERPRISE"}},
+            {"key": "drivers", "label": "车队成员管理", "permission": "DRIVER_MANAGE", "path":"/fleet", "ready_scopes":{"R05":"ENTERPRISE"}},
+            {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE", "path":"/quotas", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "fleet-orders", "label": "车队订单明细", "permission": "FLEET_ORDER_VIEW", "path": "/fleet-orders", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key": "monthly-bills", "label": "企业月结账单", "permission": "MONTHLY_BILL_VIEW", "actions": ("ENTERPRISE_BILL_CONFIRM", "ENTERPRISE_PAYMENT_SUBMIT"), "path": "/monthly-bills", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key": "enterprise-services", "label": "企业服务申请", "permission": "CORPORATE_SETTLEMENT_APPLY", "actions": ("ENTERPRISE_PRICE_APPLY",)},
