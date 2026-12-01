@@ -19,7 +19,7 @@ with engine.connect() as connection:
     transaction = connection.begin()
     try:
         assert connection.execute(text("SELECT DB_NAME()")).scalar_one() == "EV_WEB_TEST"
-        assert connection.execute(text("SELECT COUNT(*) FROM sys.tables")).scalar_one() == 64
+        assert connection.execute(text("SELECT COUNT(*) FROM sys.tables")).scalar_one() == 66
         def factory():
             return Session(bind=connection, join_transaction_mode="create_savepoint")
         app = create_app(session_factory=factory, auth_secret=secrets.token_urlsafe(48))

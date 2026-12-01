@@ -71,7 +71,7 @@ const lists: Record<typeof props.kind, { endpoint: string; columns: Column[] }> 
       { key: 'total_order_count', label: '订单数' },
       { key: 'total_energy_kwh', label: '总电量（kWh）' },
       { key: 'total_amount', label: '账单金额（元）' },
-      { key: 'settlement_state', label: '账单状态', values: { PAID: '已付款', CONFIRMED: '已确认', GENERATED: '已生成' } },
+      { key: 'settlement_state', label: '账单状态', values: { PAID: '已核销结清', CONFIRMED: '已确认', GENERATED: '已生成' } },
     ],
   },
   orders: {

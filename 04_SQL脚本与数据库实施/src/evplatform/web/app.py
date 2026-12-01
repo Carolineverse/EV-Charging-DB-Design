@@ -20,6 +20,7 @@ from evplatform.web.enterprise_bill_routes import router as enterprise_bill_rout
 from evplatform.web.invitation_routes import router as invitation_router
 from evplatform.web.enterprise_application_routes import router as enterprise_application_router
 from evplatform.web.enterprise_review_routes import router as enterprise_review_router
+from evplatform.web.enterprise_payment_routes import router as enterprise_payment_router
 from evplatform.web.security import TokenService
 from evplatform.web.maintenance_routes import router as maintenance_router
 
@@ -61,6 +62,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
         app.include_router(invitation_router, prefix=prefix)
         app.include_router(enterprise_application_router, prefix=prefix)
         app.include_router(enterprise_review_router, prefix=prefix)
+        app.include_router(enterprise_payment_router, prefix=prefix)
     return app
 
 
