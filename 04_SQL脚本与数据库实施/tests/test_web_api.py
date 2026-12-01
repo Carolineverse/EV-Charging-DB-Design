@@ -97,11 +97,11 @@ def test_station_page_delegates_account_and_filters(monkeypatch):
     captured = {}
     def query(session, **kwargs):
         captured.update(kwargs)
-        return StationPage(items=[{"station_id": "ST01"}], page=2, size=10, total=1)
+        return StationPage(items=[{"station_id": "ST01", "station_name": "公园充电站"}], page=2, size=10, total=1)
     monkeypatch.setattr("evplatform.web.routes.list_scoped_stations_page", query)
     response = client.get("/api/stations?keyword=公园&station_status=OPERATING&page=2&size=10")
     assert response.status_code == 200
-    assert response.json()["items"] == [{"station_id": "ST01"}]
+    assert response.json()["items"] == [{"station_id": "ST01", "station_name": "公园充电站"}]
     assert captured == {
         "account_id": 7,
         "keyword": "公园",

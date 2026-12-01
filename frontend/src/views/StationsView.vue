@@ -6,7 +6,7 @@ import { useAuthStore } from '../stores/auth'
 import { displayCell } from '../status'
 
 const auth = useAuthStore()
-const detail = ref<{ station: Record<string, string>; guns: { gun_id: string; pile_id: string; gun_type: string; max_output_power_kw: string; status: string }[] } | null>(null)
+const detail = ref<{ station: Record<string, string>; guns: { gun_id: string; label:string; remote_start_available:boolean; pile_id: string; gun_type: string; max_output_power_kw: string; status: string }[] } | null>(null)
 const detailLoading = ref(false)
 async function openDetail(stationId: string) {
   if (detailLoading.value) return
@@ -116,11 +116,11 @@ onMounted(load)
       <div class="panel-heading"><h3>{{ detail.station.station_name }}</h3><el-button @click="detail = null">收起详情</el-button></div>
       <p>{{ detail.station.address }} · {{ detail.station.business_hours }}</p><p class="muted">停车费用 {{ detail.station.parking_fee_standard }}</p>
       <el-table :data="detail.guns" empty-text="该场站暂未配置充电枪">
-        <el-table-column prop="gun_id" label="充电枪" /><el-table-column prop="pile_id" label="充电桩" />
+        <el-table-column prop="label" label="充电枪" /><el-table-column prop="pile_id" label="充电桩" />
         <el-table-column prop="gun_type" label="类型"><template #default="{ row }">{{ displayCell(row.gun_type, 'gun_type') }}</template></el-table-column><el-table-column prop="max_output_power_kw" label="最大功率 / kW" />
         <el-table-column prop="status" label="当前状态"><template #default="{ row }">{{ displayCell(row.status, 'status') }}</template></el-table-column>
         <el-table-column v-if="auth.hasPermission('CHARGING_START')" label="充电" width="140">
-          <template #default="{ row }"><router-link v-if="row.gun_id.startsWith('QH_SIM_') && row.status === 'IDLE'" :to="{ path:'/driver/charging/start', query:{ gun:row.gun_id } }" class="text-link">课程模拟充电</router-link></template>
+          <template #default="{ row }"><router-link v-if="row.remote_start_available && row.status === 'IDLE'" :to="{ path:'/driver/charging/start', query:{ gun:row.gun_id } }" class="text-link">选择并充电</router-link><span v-else class="muted">{{ row.remote_start_available ? '暂不可用' : '暂未开放远程启动' }}</span></template>
         </el-table-column>
       </el-table>
     </section>

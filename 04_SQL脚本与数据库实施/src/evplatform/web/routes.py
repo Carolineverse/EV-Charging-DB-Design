@@ -15,6 +15,7 @@ from evplatform.web.catalog import build_navigation
 from evplatform.web.dependencies import current_account, get_session, require_permission
 from evplatform.web.schemas import LoginRequest, TokenResponse
 from evplatform.dashboard import build_dashboard
+from evplatform.charging import device_label, is_connected_gun, station_label
 
 
 router = APIRouter()
@@ -97,7 +98,8 @@ def stations(
         page=page,
         size=size,
     )
-    return {"items": result.items, "page": result.page, "size": result.size, "total": result.total}
+    items = [{**row, "station_name": station_label(row["station_id"], row["station_name"])} for row in result.items]
+    return {"items": items, "page": result.page, "size": result.size, "total": result.total}
 
 
 @router.get("/stations/{station_id}")
@@ -119,7 +121,10 @@ def station_detail(
         FROM dbo.ChargingGun g JOIN dbo.ChargingPile p ON p.pile_id=g.pile_id
         WHERE p.station_id=:id ORDER BY g.pile_id,g.gun_id
     """), params).mappings().all()
-    return {"station": dict(station), "guns": [dict(g) for g in guns]}
+    connected = session.execute(text("SELECT DB_NAME()")).scalar_one() == "EV_WEB_TEST"
+    return {"station": {**dict(station), "station_name": station_label(station_id, station["station_name"])},
+            "guns": [{**dict(g), "label": device_label(g["gun_id"]),
+                      "remote_start_available": connected and is_connected_gun(g["gun_id"])} for g in guns]}
 
 
 @router.get("/notifications")

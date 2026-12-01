@@ -31,7 +31,7 @@ async function pay() {
     error.value = '请输入大于零且最多两位小数的金额'
     return
   }
-  try { await ElMessageBox.confirm(`将从测试钱包余额支付 ${amount.value} 元，关联订单 ${route.params.id}。`,'确认余额支付',{confirmButtonText:'确认支付',cancelButtonText:'取消'}) }
+  try { await ElMessageBox.confirm(`将从钱包余额支付 ${amount.value} 元，关联订单 ${route.params.id}。`,'确认余额支付',{confirmButtonText:'确认支付',cancelButtonText:'取消'}) }
   catch { return }
   busy.value = true
   error.value = ''

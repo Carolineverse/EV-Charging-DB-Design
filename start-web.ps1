@@ -17,7 +17,7 @@ New-Item -ItemType Directory -Force $logRoot | Out-Null
 $env:PYTHONPATH = Join-Path $backendRoot 'src'
 $env:EV_DB_ODBC = 'DRIVER={ODBC Driver 18 for SQL Server};SERVER=.\SQLEXPRESS;DATABASE=EV_WEB_TEST;Trusted_Connection=yes;TrustServerCertificate=yes'
 $env:EV_WEB_API_TARGET = 'http://127.0.0.1:8015'
-$env:EV_SIMULATOR_ENABLED = '1'
+$env:EV_DEVICE_BACKEND = 'local'
 $api = Start-Process -FilePath $pythonPath -ArgumentList @('-m', 'uvicorn', 'evplatform.web.app:app', '--host', '127.0.0.1', '--port', '8015') -WorkingDirectory $backendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logRoot 'api.log') -RedirectStandardError (Join-Path $logRoot 'api-error.log')
 $vitePath = Join-Path $projectRoot 'frontend/node_modules/vite/bin/vite.js'
 if (-not (Test-Path -LiteralPath $vitePath)) {
@@ -25,6 +25,7 @@ if (-not (Test-Path -LiteralPath $vitePath)) {
     throw '请先在 frontend 目录运行 npm ci。'
 }
 $web = Start-Process -FilePath (Get-Command node).Source -ArgumentList @('node_modules/vite/bin/vite.js', '--port', '5175', '--strictPort') -WorkingDirectory (Join-Path $projectRoot 'frontend') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logRoot 'web.log') -RedirectStandardError (Join-Path $logRoot 'web-error.log')
+$device = Start-Process -FilePath $pythonPath -ArgumentList @('-m', 'evplatform.device_service') -WorkingDirectory $backendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logRoot 'device.log') -RedirectStandardError (Join-Path $logRoot 'device-error.log')
 Write-Host "新版前端 http://127.0.0.1:5175"
 Write-Host "API 文档 http://127.0.0.1:8015/api/docs"
-Write-Host "进程编号 API=$($api.Id) Web=$($web.Id)"
+Write-Host "进程编号 API=$($api.Id) Web=$($web.Id) Device=$($device.Id)"

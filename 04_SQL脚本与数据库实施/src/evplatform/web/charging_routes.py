@@ -6,8 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from evplatform import charging_simulator as simulator
-from evplatform.billing import PricingError
+from evplatform import charging
 from evplatform.payments import PaymentError, record_payment
 from evplatform.services import log_operation
 from evplatform.web.dependencies import get_session, require_permission
@@ -18,10 +17,7 @@ router=APIRouter()
 class StartRequest(BaseModel):
     gun_id: str = Field(min_length=1,max_length=20)
     request_id: UUID
-
-
-class AdvanceRequest(BaseModel):
-    last_sample_id: str = Field(pattern=r"^\d+$",max_length=20)
+    rule_version_id: str = Field(pattern=r"^\d+$",max_length=19)
 
 
 class PaymentRequest(BaseModel):
@@ -31,32 +27,36 @@ class PaymentRequest(BaseModel):
 
 @router.get("/charging/available")
 def available(account=Depends(require_permission("CHARGING_START","SELF",roles=("R04",))),session=Depends(get_session)):
-    simulator.require_simulator(session)
+    charging.require_local_device(session)
     rows=session.execute(text("""
-        SELECT g.gun_id,g.status,g.max_output_power_kw,s.station_name,p.station_id,v.rule_version_id,
+        SELECT g.gun_id,g.status,g.max_output_power_kw,s.station_name,p.station_id,CONVERT(varchar(20),v.rule_version_id) rule_version_id,
                v.minimum_amount,v.free_minutes FROM dbo.ChargingGun g JOIN dbo.ChargingPile p ON p.pile_id=g.pile_id
         JOIN dbo.ChargingStation s ON s.station_id=p.station_id JOIN dbo.BillingRuleVersion v ON v.station_id=s.station_id
         WHERE g.gun_id LIKE 'QH_SIM[_]%' AND v.enterprise_id IS NULL AND v.status='ACTIVE'
           AND v.effective_from<=SYSDATETIME() AND (v.effective_to IS NULL OR v.effective_to>SYSDATETIME())
         ORDER BY g.gun_id
     """)).mappings().all()
-    tariffs=session.execute(text("""
-        SELECT r.period_type,r.period_start_time,r.period_end_time,r.electricity_price,r.service_price
-        FROM dbo.BillingRule r WHERE rule_version_id=9261201001 ORDER BY period_start_time
-    """)).mappings().all()
-    return {"mode":"COURSE_SIMULATOR","guns":[dict(r) for r in rows],"tariffs":[dict(r) for r in tariffs]}
+    guns=[]
+    for row in rows:
+        tariffs=session.execute(text("""
+            SELECT period_type,period_start_time,period_end_time,electricity_price,service_price
+            FROM dbo.BillingRule WHERE rule_version_id=:version ORDER BY period_start_time
+        """), {"version":row["rule_version_id"]}).mappings().all()
+        guns.append({**dict(row),"label":charging.device_label(row["gun_id"]),
+                     "station_name":charging.station_label(row["station_id"],row["station_name"]),
+                     "tariffs":[dict(r) for r in tariffs]})
+    return {"guns":guns}
 
 
-@router.post("/charging",status_code=201)
+@router.post("/charging",status_code=202)
 def start(body:StartRequest,account=Depends(require_permission("CHARGING_START","SELF",roles=("R04",))),session=Depends(get_session)):
-    order_id=simulator.start(session,account,body.gun_id,body.request_id)
+    order_id=charging.request_start(session,account,body.gun_id,body.request_id,body.rule_version_id)
     session.commit()
-    return {"order_id":order_id,"mode":"COURSE_SIMULATOR"}
+    return {"order_id":order_id,"accepted":True}
 
 
 @router.get("/charging")
 def recent(account=Depends(require_permission("CHARGING_PROGRESS_VIEW","SELF",roles=("R04",))),session=Depends(get_session)):
-    simulator.require_simulator(session)
     rows=session.execute(text("""
         SELECT TOP(20) CONVERT(varchar(20),order_id) order_id,gun_id,status,start_time,energy_kwh
         FROM dbo.ChargingOrder WHERE user_id=:user AND order_type='PERSONAL' AND gun_id LIKE 'QH_SIM[_]%'
@@ -67,41 +67,31 @@ def recent(account=Depends(require_permission("CHARGING_PROGRESS_VIEW","SELF",ro
 
 @router.get("/charging/{order_id}")
 def progress(order_id:int,account=Depends(require_permission("CHARGING_PROGRESS_VIEW","SELF",roles=("R04",))),session=Depends(get_session)):
-    simulator.require_simulator(session)
     order=session.execute(text("""
         SELECT CONVERT(varchar(20),order_id) order_id,gun_id,status,start_time,end_time,energy_kwh,
-               gross_amount,discount_amount,paid_amount,priced_at FROM dbo.ChargingOrder
+               gross_amount,discount_amount,paid_amount,priced_at,device_released_at FROM dbo.ChargingOrder
         WHERE order_id=:id AND user_id=:user AND order_type='PERSONAL' AND gun_id LIKE 'QH_SIM[_]%'
     """),{"id":order_id,"user":account.user_id}).mappings().one_or_none()
-    if order is None: raise HTTPException(404,"模拟订单不存在或不属于当前车主")
+    if order is None: raise HTTPException(404,"订单不存在或不属于当前车主")
     rows=session.execute(text("""
         SELECT CONVERT(varchar(20),sample_id) sample_id,collected_at,cumulative_kwh,sample_type
-        FROM dbo.ChargingMeterSample WHERE order_id=:id ORDER BY collected_at,sample_id
+        FROM dbo.ChargingMeterSample WHERE order_id=:id AND validation_status='VALID' ORDER BY collected_at,sample_id
     """),{"id":order_id}).mappings().all()
-    return {"order":{k:str(v) if isinstance(v,Decimal) else v for k,v in order.items()},
-            "samples":[{k:str(v) if isinstance(v,Decimal) else v for k,v in r.items()} for r in rows],"mode":"COURSE_SIMULATOR"}
+    commands=session.execute(text("""
+        SELECT command_type,status,created_at,deadline_at,last_attempt_at,confirmed_at,last_error
+        FROM dbo.OrderCommand WHERE order_id=:id ORDER BY command_id
+    """),{"id":order_id}).mappings().all()
+    return {"order":{**{k:str(v) if isinstance(v,Decimal) else v for k,v in order.items()},"gun_label":charging.device_label(order["gun_id"])},
+            "samples":[{k:str(v) if isinstance(v,Decimal) else v for k,v in r.items()} for r in rows],
+            "commands":[dict(c) for c in commands],"stage":charging.progress_stage(order,commands),
+            "server_time":charging.server_time(session)}
 
 
-@router.post("/charging/{order_id}/advance")
-def advance(order_id:int,body:AdvanceRequest,account=Depends(require_permission("CHARGING_START","SELF",roles=("R04",))),session=Depends(get_session)):
-    simulator.require_simulator(session)
-    order=simulator.lock_own_order(session,order_id,account.user_id)
-    simulator.advance(session,order,body.last_sample_id)
-    session.commit()
-    return {"updated":True}
-
-
-@router.post("/charging/{order_id}/stop")
+@router.post("/charging/{order_id}/stop",status_code=202)
 def stop(order_id:int,account=Depends(require_permission("CHARGING_STOP","SELF",roles=("R04",))),session=Depends(get_session)):
-    simulator.require_simulator(session)
-    order=simulator.lock_own_order(session,order_id,account.user_id)
-    try:
-        simulator.stop(session,account,order)
-    except PricingError as exc:
-        session.rollback()
-        raise HTTPException(409,"核价暂未完成，请核对计量采样与计费规则后重试") from exc
+    charging.request_stop(session,account,order_id)
     session.commit()
-    return {"order_id":str(order_id),"stopped":True}
+    return {"order_id":str(order_id),"accepted":True}
 
 
 @router.post("/orders/{order_id}/payments")

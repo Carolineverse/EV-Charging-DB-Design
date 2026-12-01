@@ -59,7 +59,7 @@ D02,找充电站,/driver/stations,/driver/stations,R04,`STATION_VIEW / PUBLIC`�
 D03,场站详情,/driver/stations/:id,/driver/stations 内详情区,R04,各卡片分别校验,SELF / PUBLIC,GET /api/v1/stations/{id},,ChargingStation;ChargingGun,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
 D04,我的车辆,/driver/vehicles,—,R04,`VEHICLE_MANAGE_SELF / SELF`。  ,SELF / PUBLIC,,,待核实,未开始,待执行,开发中表示仅部分规格已接入；详细差异见对照记录
 D05,开始充电,/driver/charging/start,/driver/charging/start,R04,`CHARGING_START / SELF`。  ,SELF / PUBLIC,GET /api/charging/available,POST /api/charging,待核实,开发中,主流程接口及浏览器验收通过,完整规格和异常场景仍待补齐，见前端开发计划与充电验收.md
-D06,当前充电进度,/driver/charging/:id,/driver/charging/:id,R04,`CHARGING_PROGRESS_VIEW / SELF`。  ,SELF / PUBLIC,GET /api/charging/{id},POST /api/charging/{id}/advance,待核实,开发中,主流程接口及浏览器验收通过,完整规格和异常场景仍待补齐，见前端开发计划与充电验收.md
+D06,当前充电进度,/driver/charging/:id,/driver/charging/:id,R04,`CHARGING_PROGRESS_VIEW / SELF`。  ,SELF / PUBLIC,GET /api/charging/{id},—（自动刷新；独立设备服务采样）,待核实,开发中,主流程接口及浏览器验收通过,完整规格和异常场景仍待补齐，见前端开发计划与充电验收.md
 D07,停止充电确认（当前充电页弹窗）,—,/driver/charging/:id 内确认弹窗,R04,各卡片分别校验,SELF / PUBLIC,GET /api/charging/{id},POST /api/charging/{id}/stop,待核实,开发中,主流程接口及浏览器验收通过,完整规格和异常场景仍待补齐，见前端开发计划与充电验收.md
 D08,我的订单,/driver/orders,/driver/orders,R04,`ORDER_VIEW / SELF`。  ,SELF / PUBLIC,GET /api/v1/orders,,ChargingOrder,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
 D09,订单详情,/driver/orders/:id,/driver/orders/:id,R04,各卡片分别校验,SELF / PUBLIC,GET /api/orders/{id},POST /api/orders/{id}/payments,ChargingOrder;v_BOrderFeeSegments,开发中,主流程接口及浏览器验收通过,完整规格和异常场景仍待补齐，见前端开发计划与充电验收.md
