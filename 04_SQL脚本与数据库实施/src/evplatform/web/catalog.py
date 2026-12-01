@@ -93,6 +93,7 @@ _MENU_GROUPS = (
             {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE", "path":"/quotas", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "fleet-orders", "label": "车队订单明细", "permission": "FLEET_ORDER_VIEW", "path": "/fleet-orders", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key": "monthly-bills", "label": "企业月结账单", "permission": "MONTHLY_BILL_VIEW", "actions": ("ENTERPRISE_BILL_CONFIRM", "ENTERPRISE_PAYMENT_SUBMIT"), "path": "/monthly-bills", "ready_scopes": {"R05": "ENTERPRISE"}},
+            {"key":"enterprise-service-review","label":"企业申请审核","permission":"ENTERPRISE_SERVICE_REVIEW","path":"/enterprise-service-reviews","ready_scopes":{"R01":"ALL"}},
             {"key": "enterprise-services", "label": "企业服务申请", "permission": "CORPORATE_SETTLEMENT_APPLY", "actions": ("ENTERPRISE_PRICE_APPLY",), "any_permissions":("CORPORATE_SETTLEMENT_APPLY","ENTERPRISE_PRICE_APPLY"), "path":"/service-applications", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "enterprise-bill-handle", "label": "企业月结办理", "permission": "ENTERPRISE_BILL_HANDLE"},
             {"key": "invoice-appeals", "label": "个人发票申诉", "permission": "INVOICE_APPEAL_HANDLE"},

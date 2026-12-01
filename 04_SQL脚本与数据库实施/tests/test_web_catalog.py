@@ -55,7 +55,11 @@ def test_catalog_covers_the_real_permission_dictionary():
     invitation_insert = invitation.split('INSERT dbo.SysPermission(', 1)[1].split('INSERT dbo.RolePermission', 1)[0]
     invitation_codes = set(re.findall(r"\('([A-Z_]+)',N'", invitation_insert))
     assert invitation_codes == {'FLEET_INVITATION_VIEW', 'FLEET_INVITATION_RESPOND'}
-    assert catalog_codes == seed_codes() | added_codes | invitation_codes
+    review = (Path(__file__).parents[2] / 'docs' / 'review' / '企业服务申请审核权限_待审批.sql').read_text(encoding='utf-8-sig')
+    review_insert = review.split('INSERT dbo.SysPermission(', 1)[1].split('INSERT dbo.RolePermission', 1)[0]
+    review_codes = set(re.findall(r"\('([A-Z_]+)',N'", review_insert))
+    assert review_codes == {'ENTERPRISE_SERVICE_REVIEW'}
+    assert catalog_codes == seed_codes() | added_codes | invitation_codes | review_codes
 
 
 def test_navigation_only_returns_granted_role_pages():

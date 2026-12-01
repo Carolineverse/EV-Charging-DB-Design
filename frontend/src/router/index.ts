@@ -42,6 +42,7 @@ const router = createRouter({
         { path: 'alarms', component: () => import('../views/BusinessListView.vue'), props: { kind: 'alarms' }, meta: { title: '待处理告警' } },
         { path: 'settlements', component: () => import('../views/BusinessListView.vue'), props: { kind: 'settlements' }, meta: { title: '结算台账' } },
         { path: 'enterprise-cards', component: () => import('../views/BusinessListView.vue'), props: { kind: 'cards' }, meta: { title: '企业卡管理' } },
+        { path: 'enterprise-service-reviews', component: () => import('../views/EnterpriseReviewView.vue'), meta: { title: '企业申请审核' } },
         { path: 'service-applications', component: () => import('../views/EnterpriseApplicationView.vue'), meta: { title: '企业服务申请' } },
         { path: 'fleet-invitations', component: () => import('../views/FleetInvitationView.vue'), meta: { title: '车队邀请' } },
         { path: 'fleet', component: () => import('../views/EnterpriseFleetView.vue'), props: { kind: 'members' }, meta: { title: '车队成员管理' } },

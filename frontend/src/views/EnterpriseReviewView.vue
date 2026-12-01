@@ -1,0 +1,29 @@
+<script setup lang="ts">
+import {onMounted,reactive,ref,watch} from 'vue'
+import {ElMessageBox} from 'element-plus'
+import {request} from '../api'
+import {displayCell} from '../status'
+type Row=Record<string,string|null>
+const data=ref<{items:Row[];total:number;page:number}>({items:[],total:0,page:1}),selected=ref<Row|null>(null)
+const filter=ref('PENDING'),busy=ref(false),error=ref(''),success=ref('')
+const form=reactive({decision:'APPROVED',opinion:''});let requestId=crypto.randomUUID()
+const states:Record<string,string>={PENDING:'待审核',APPROVED:'已批准',REJECTED:'已拒绝'}
+const types:Record<string,string>={CORPORATE:'对公月结申请',ENTERPRISE_PRICE:'场站专属价格申请'}
+watch(()=>JSON.stringify([selected.value?.application_id,selected.value?.fingerprint,form]),()=>{requestId=crypto.randomUUID()},{flush:'sync'})
+async function load(page=1){data.value=await request(`/api/admin/enterprise-service-applications?page=${page}${filter.value?'&status='+filter.value:''}`)}
+async function refresh(page=1){if(busy.value)return;busy.value=true;error.value='';try{await load(page)}catch(e){error.value=e instanceof Error?e.message:'读取失败'}finally{busy.value=false}}
+function open(row:Row){selected.value=row;form.decision='APPROVED';form.opinion='';error.value='';success.value=''}
+async function submit(){
+ if(busy.value||!selected.value)return
+ if(!form.opinion.trim()){error.value='请填写审核意见';return}
+ const row=selected.value,body={request_id:requestId,decision:form.decision,opinion:form.opinion,expected_fingerprint:row.fingerprint}
+ try{await ElMessageBox.confirm(`${row.enterprise_name} · ${types[String(row.application_type)]}，确认${states[form.decision]}？该操作记录审核结论，不会自动改变费率、授信或账单。`,'确认审核结果',{confirmButtonText:'确认提交',cancelButtonText:'继续核对'})}catch{return}
+ busy.value=true;error.value='';success.value=''
+ try{const r=await request<{is_idempotent:boolean}>(`/api/admin/enterprise-service-applications/${row.application_id}/review`,{method:'POST',body:JSON.stringify(body)});success.value=r.is_idempotent?'该申请此前已按此意见审核，首次审核记录保留':'审核结果已保存，企业可在申请记录查看';selected.value=null;form.opinion='';try{await load()}catch{error.value='审核结果已保存，但列表刷新失败，请点击刷新，无需重复提交'}}catch(e){error.value=e instanceof Error?e.message:'审核失败'}finally{busy.value=false}
+}
+onMounted(()=>refresh())
+</script>
+<template><div v-loading="busy" class="review-page"><div class="panel-heading"><div><p class="eyebrow">ENTERPRISE APPLICATION REVIEW</p><h1>企业申请审核</h1><p class="muted">核实企业诉求并记录处理结论。</p></div><el-button :disabled="busy" @click="refresh(data.page)">刷新</el-button></div><el-alert v-if="error" :title="error" type="error" :closable="false"/><el-alert v-if="success" :title="success" type="success" :closable="false"/>
+<section v-if="selected" class="panel section"><h2>核对申请 {{ selected.application_id }}</h2><p><strong>{{ selected.enterprise_name }}</strong> · {{ types[String(selected.application_type)] }}</p><p v-if="selected.station_name">场站：{{ selected.station_name }}</p><p class="details">{{ selected.request_details }}</p><p>申请时间：{{ displayCell(selected.created_at,'created_at') }}</p><form v-if="selected.status==='PENDING'" @submit.prevent="submit"><label>审核结果<el-select v-model="form.decision"><el-option label="批准" value="APPROVED"/><el-option label="拒绝" value="REJECTED"/></el-select></label><label>审核意见<el-input v-model="form.opinion" type="textarea" maxlength="500" show-word-limit :rows="4" placeholder="说明核实情况、处理结论和后续办理条件"/></label><div><el-button native-type="submit" type="primary" :disabled="busy">提交审核</el-button><el-button @click="selected=null">取消</el-button></div></form><template v-else><p>处理结果：{{ states[String(selected.status)] }}</p><p>审核人：{{ selected.reviewer_name||'—' }}</p><p>审核时间：{{ displayCell(selected.reviewed_at,'reviewed_at') }}</p><p class="details">审核意见：{{ selected.decision }}</p><el-button @click="selected=null">关闭详情</el-button></template><p class="muted">批准申请后，具体费率或结算条件仍须按业务流程另行配置，不代表已授信或已到账。</p></section>
+<section class="panel section"><div class="panel-heading"><h2>申请记录</h2><el-select v-model="filter" :disabled="busy" style="width:160px" @change="selected=null;refresh()"><el-option label="待审核" value="PENDING"/><el-option label="已批准" value="APPROVED"/><el-option label="已拒绝" value="REJECTED"/><el-option label="全部" value=""/></el-select></div><el-table :data="data.items" empty-text="暂无对应状态的申请"><el-table-column prop="application_id" label="编号" width="90"/><el-table-column prop="enterprise_name" label="企业" min-width="190"/><el-table-column label="类型" min-width="170"><template #default="{row}">{{ types[row.application_type] }}</template></el-table-column><el-table-column prop="station_name" label="场站" min-width="150"/><el-table-column prop="request_details" label="申请说明" min-width="230"/><el-table-column label="状态" width="100"><template #default="{row}">{{ states[row.status] }}</template></el-table-column><el-table-column label="申请时间" min-width="175"><template #default="{row}">{{ displayCell(row.created_at,'created_at') }}</template></el-table-column><el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="open(row)">{{ row.status==='PENDING'?'核对审核':'查看结果' }}</el-button></template></el-table-column></el-table><el-pagination v-if="data.total" layout="total,prev,pager,next" :total="data.total" :page-size="20" :current-page="data.page" @current-change="refresh"/></section></div></template>
+<style scoped>.review-page{max-width:1400px;margin:auto}.section{padding:28px;margin-top:24px}.section h2{font-size:19px;margin-top:0}.section form{display:grid;gap:20px}.section label{display:grid;gap:10px}.details{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;padding:16px;background:#f4f7f8;border-radius:8px}.muted{line-height:1.8}@media(max-width:700px){.section{padding:18px}.panel-heading{flex-wrap:wrap}}</style>

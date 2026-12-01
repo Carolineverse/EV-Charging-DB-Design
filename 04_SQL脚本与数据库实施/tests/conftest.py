@@ -39,6 +39,8 @@ def engine():
     try:
         with test_engine.connect() as connection:
             database = connection.execute(text("SELECT DB_NAME()")).scalar_one()
+        if database == "EV_WEB_TEST" and os.environ.get("EV_RUN_LEGACY_DB_TESTS") != "1":
+            pytest.skip("Legacy database suite is disabled on EV_WEB_TEST; use rollback acceptance scripts.")
         if database not in {"EV_B_TEST", "EV_D_TEST", "EV_INTEGRATION_TEST", "EV_WEB_TEST"}:
             pytest.fail(
                 f"Refusing to run database tests in {database!r}; "
@@ -194,5 +196,7 @@ def guard_test_db():
 
     with SessionLocal() as session:
         database = session.execute(text("SELECT DB_NAME()")).scalar_one()
+    if database == "EV_WEB_TEST" and os.environ.get("EV_RUN_LEGACY_DB_TESTS") != "1":
+        pytest.skip("Legacy database suite is disabled on EV_WEB_TEST; use rollback acceptance scripts.")
     if database not in {"EV_D_TEST", "EV_B_TEST", "EV_INTEGRATION_TEST", "EV_WEB_TEST"}:
         pytest.fail(f"仅允许在课设测试库运行，当前连接到 {database}")
