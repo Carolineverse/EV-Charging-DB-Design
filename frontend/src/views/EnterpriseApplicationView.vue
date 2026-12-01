@@ -21,7 +21,12 @@ async function submit(){
  if(!opts.value.application_types.includes(form.application_type)||!form.request_details.trim()||(form.application_type==='ENTERPRISE_PRICE'&&!form.station_id)){error.value='请选择申请类型及所需场站，并填写申请说明';return}
  try{await ElMessageBox.confirm(`${types[form.application_type]}${form.station_id?' · '+opts.value.stations.find(s=>s.station_id===form.station_id)?.station_name:''}。提交后等待业务人员处理，不会立即改变月结条件或充电价格。`,'确认提交申请',{confirmButtonText:'提交',cancelButtonText:'取消'})}catch{return}
  busy.value=true;error.value='';success.value=''
- try{await request('/api/enterprise/service-applications',{method:'POST',body:JSON.stringify({...form,station_id:form.application_type==='ENTERPRISE_PRICE'?form.station_id:null,request_id:requestId})});success.value='申请已保存，等待处理';await load()}catch(e){error.value=e instanceof Error?e.message:'提交失败'}finally{busy.value=false}
+ try{
+  const result=await request<{application_id:string}>('/api/enterprise/service-applications',{method:'POST',body:JSON.stringify({...form,station_id:form.application_type==='ENTERPRISE_PRICE'?form.station_id:null,request_id:requestId})})
+  form.station_id='';form.request_details='';requestId=crypto.randomUUID()
+  success.value=`申请 ${result.application_id} 已保存，等待处理`
+  try{await load()}catch{error.value='申请已保存，但列表刷新失败，请点击刷新查看记录，无需重复提交'}
+ }catch(e){error.value=e instanceof Error?e.message:'提交失败'}finally{busy.value=false}
 }
 onMounted(()=>refresh())
 </script>
