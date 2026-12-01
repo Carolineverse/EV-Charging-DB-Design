@@ -159,18 +159,22 @@ def accept_workorder(
     if not account.staff_id:
         raise HTTPException(403, "员工档案未激活")
     row = session.execute(text(f"""
-        SELECT w.status FROM dbo.WorkOrder w WITH (UPDLOCK, HOLDLOCK)
+        SELECT w.status,w.accepted_at FROM dbo.WorkOrder w WITH (UPDLOCK, HOLDLOCK)
         WHERE w.work_order_id=:id AND {ENGINEER_WORKORDER_SCOPE}
-    """), {"id": work_order_id, "staff": account.staff_id}).scalar_one_or_none()
+    """), {"id": work_order_id, "staff": account.staff_id}).mappings().one_or_none()
     if row is None:
         raise HTTPException(404, "工单不存在或不属于当前工程师")
-    if row == "PENDING_ACCEPT":
+    if row['status'] == "PENDING_ACCEPT":
+        if row['accepted_at'] is not None:
+            raise HTTPException(409,"工单已有接单记录但状态不一致，请先核对")
+        minutes=session.execute(text("SELECT p.arrival_timeout_minutes FROM dbo.WorkOrder w JOIN dbo.Alarm a ON a.alarm_id=w.alarm_id JOIN dbo.AlarmLevelPolicy p ON p.alarm_level=a.alarm_level WHERE w.work_order_id=:id"),{"id":work_order_id}).scalar_one()
+        accepted=session.execute(text("SELECT CAST(SYSDATETIME() AS datetime2(3))")).scalar_one()
         session.execute(text("""
-            UPDATE dbo.WorkOrder SET status='PENDING_ARRIVAL', accepted_at=SYSDATETIME(), updated_at=SYSDATETIME()
+            UPDATE dbo.WorkOrder SET status='PENDING_ARRIVAL', accepted_at=:now, arrival_deadline=COALESCE(arrival_deadline,DATEADD(minute,:minutes,:now)), updated_at=:now
             WHERE work_order_id=:id AND engineer_staff_id=:staff AND status='PENDING_ACCEPT'
-        """), {"id": work_order_id, "staff": account.staff_id})
+        """), {"id": work_order_id, "staff": account.staff_id,"minutes":minutes,"now":accepted})
         log_operation(session, "C", "WorkOrder", work_order_id, "ACCEPT", actor_account_id=account.account_id)
         session.commit()
-    elif row != "PENDING_ARRIVAL":
+    elif row['status'] != "PENDING_ARRIVAL":
         raise HTTPException(409, "当前工单状态无法接单")
     return {"work_order_id": str(work_order_id), "status": "PENDING_ARRIVAL"}

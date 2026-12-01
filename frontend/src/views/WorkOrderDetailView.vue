@@ -12,6 +12,7 @@ const data=ref<{response:{phase:'ACCEPT'|'ARRIVAL'|null;state:string;deadline:st
 const error=ref('')
 const success=ref('')
 const busy=ref(false)
+const urgeKey=ref(crypto.randomUUID())
 const result=ref('')
 const parts=ref('')
 const reassignOpen=ref(false)
@@ -26,7 +27,7 @@ const deviceEvidence=ref('')
 const reviewKey=ref(crypto.randomUUID())
 watch([reviewEvidence,deviceEvidence],()=>{reviewKey.value=crypto.randomUUID()})
 const states:Record<string,string>={PENDING_ACCEPT:'待接单',PENDING_ARRIVAL:'待到场',PROCESSING:'维修中',PENDING_REVIEW:'待复核',COMPLETED:'已完成',TERMINATED:'已终止'}
-const events:Record<string,string>={REASSIGN:'转派工单',REVIEW_APPROVED:'复核通过',REVIEW_RETURNED:'退回维修',ACCEPTANCE_FIXTURE_CREATE:'建立工单',ACCEPT:'工程师接单',ARRIVAL:'登记到场',REPAIR_SUBMIT:'提交维修结果'}
+const events:Record<string,string>={URGE_ACCEPT:'催办接单',URGE_ARRIVAL:'催办到场',ESCALATE_ACCEPT:'接单超时升级',ESCALATE_ARRIVAL:'到场超时升级',REASSIGN:'转派工单',REVIEW_APPROVED:'复核通过',REVIEW_RETURNED:'退回维修',ACCEPTANCE_FIXTURE_CREATE:'建立工单',ACCEPT:'工程师接单',ARRIVAL:'登记到场',REPAIR_SUBMIT:'提交维修结果'}
 const editable=computed(()=>auth.user?.role_code==='R02' && auth.hasPermission('WORKORDER_UPDATE'))
 async function load(){
   data.value=await request(`/api/workorders/${route.params.id}`)
@@ -70,6 +71,13 @@ async function reassign(){
   busy.value=true;error.value=''
   try{await request(`/api/workorders/${route.params.id}/reassign`,{method:'POST',body:JSON.stringify({request_id:reassignKey.value,engineer_staff_id:newEngineer.value,expected_engineer_staff_id:oldEngineer.value,reason:reassignReason.value.trim()})});success.value='工单已转派，等待新工程师接单';reassignOpen.value=false;await load()}catch(e){error.value=e instanceof Error?e.message:'转派失败'}finally{busy.value=false}
 }
+async function urge(){
+  if(busy.value||!data.value||data.value.response.state!=='OVERDUE')return
+  const snapshot=data.value
+  try{await ElMessageBox.confirm('将向当前工程师发送站内催办通知，保留原截止时间。重复催办不会延长时限。','确认催办',{confirmButtonText:'确认催办',cancelButtonText:'取消'})}catch{return}
+  busy.value=true;error.value=''
+  try{const r=await request<{is_idempotent:boolean}>(`/api/workorders/${route.params.id}/urge`,{method:'POST',body:JSON.stringify({request_id:urgeKey.value,phase:snapshot.response.phase,engineer_staff_id:snapshot.workorder.engineer_staff_id,assigned_at:snapshot.workorder.assigned_at})});success.value=r.is_idempotent?'该阶段已催办，原截止时间保持不变':'已记录催办并发送站内通知';await load()}catch(e){error.value=e instanceof Error?e.message:'催办失败'}finally{busy.value=false}
+}
 onMounted(refresh)
 </script>
 <template>
@@ -84,6 +92,7 @@ onMounted(refresh)
         <p class="muted">{{ data.workorder.alarm_description }}</p>
         <el-alert v-if="data.response?.state==='OVERDUE'" :title="data.response.phase==='ACCEPT'?'该工单已超过接单截止时间':'该工单已超过到场截止时间'" type="warning" :closable="false" show-icon/>
         <el-alert v-if="data.response?.state==='UNKNOWN'" title="该历史工单缺少当前阶段的截止时间，需核对原记录；系统未自动补写。" type="info" :closable="false" show-icon/>
+        <p v-if="data.response?.urged_at" class="muted">本阶段已于 {{ displayCell(data.response.urged_at,'urged_at') }} 催办，原截止时间保持不变。</p>
         <el-descriptions :column="2">
           <el-descriptions-item label="设备">{{ data.workorder.pile_id }}{{ data.workorder.gun_id ? ' / '+data.workorder.gun_id : '' }}</el-descriptions-item>
           <el-descriptions-item label="当前设备状态">{{ displayCell(data.workorder.pile_status,'status') }}</el-descriptions-item>
@@ -97,6 +106,7 @@ onMounted(refresh)
         </el-descriptions>
         <el-button v-if="data.workorder.status==='PENDING_ACCEPT' && auth.hasPermission('WORKORDER_ACCEPT')" type="primary" @click="act('accept')">接收工单</el-button>
         <el-button v-if="data.workorder.status==='PENDING_ARRIVAL' && editable" type="primary" @click="act('arrival')">登记已到场</el-button>
+        <el-button v-if="data.response?.state==='OVERDUE' && auth.hasPermission('WORKORDER_URGE')" type="primary" :disabled="busy || !!data.response.urged_at" @click="urge">{{ data.response.urged_at ? '本阶段已催办' : '催办处理' }}</el-button>
         <el-button v-if="['PENDING_ACCEPT','PENDING_ARRIVAL'].includes(data.workorder.status) && !data.workorder.arrival_at && auth.hasPermission('WORKORDER_REASSIGN')" @click="prepareReassign" :disabled="busy">转派工单</el-button>
       </section>
       <section v-if="reassignOpen" class="panel maintenance-section"><h2>转派工单</h2><p>仅显示在岗、可接单且负责该场站的其他工程师。</p><div class="maintenance-form"><label>新负责人<el-select v-model="newEngineer" placeholder="选择工程师"><el-option v-for="item in reassignCandidates" :key="item.staff_id" :label="item.staff_name" :value="item.staff_id"/></el-select></label><label for="reassign-reason">转派原因</label><el-input id="reassign-reason" v-model="reassignReason" type="textarea" :rows="3" maxlength="500" placeholder="例如原负责人临时无法到场，请说明原因"/><div><el-button type="primary" @click="reassign" :disabled="busy || !newEngineer || !reassignReason.trim()">确认转派</el-button><el-button @click="reassignOpen=false">取消</el-button></div></div><el-empty v-if="!reassignCandidates.length" description="当前没有符合条件的其他工程师，请先核对值班和场站分配"/></section>

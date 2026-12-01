@@ -11,6 +11,7 @@ from evplatform.web.charging_routes import router as charging_router
 from evplatform.web.maintenance_admin_routes import router as maintenance_admin_router
 from evplatform.web.staffing_routes import router as staffing_router
 from evplatform.web.reassignment_routes import router as reassignment_router
+from evplatform.web.response_routes import router as response_router
 from evplatform.web.security import TokenService
 from evplatform.web.maintenance_routes import router as maintenance_router
 
@@ -43,6 +44,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
         app.include_router(maintenance_admin_router, prefix=prefix)
         app.include_router(staffing_router, prefix=prefix)
         app.include_router(reassignment_router, prefix=prefix)
+        app.include_router(response_router, prefix=prefix)
     return app
 
 
