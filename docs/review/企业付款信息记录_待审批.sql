@@ -1,3 +1,4 @@
+/* SUPERSEDED 2026-12-01: do not execute this V1 draft; review 企业付款申报与收款核验_V2_待审批.sql instead. */
 /* REVIEW ONLY. No migration approval. Not included in install scripts. */
 SET XACT_ABORT ON;
 DECLARE @ExecuteApprovedMigration bit=0;
