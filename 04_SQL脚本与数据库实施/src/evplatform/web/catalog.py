@@ -77,6 +77,7 @@ _MENU_GROUPS = (
     {
         "group": "个人服务",
         "items": (
+            {"key":"fleet-invitations-self","label":"车队邀请","permission":"FLEET_INVITATION_VIEW","actions":("FLEET_INVITATION_RESPOND",),"path":"/fleet-invitations","ready_scopes":{"R04":"SELF"}},
             {"key": "vehicles", "label": "我的车辆", "permission": "VEHICLE_MANAGE_SELF"},
             {"key": "wallet", "label": "账户余额", "permission": "BALANCE_VIEW", "actions": ("WALLET_RECHARGE",), "path": "/wallet", "ready_scopes": {"R04": "SELF"}},
             {"key": "personal-invoice-apply", "label": "个人发票申请", "permission": "INVOICE_APPLY"},
@@ -87,6 +88,7 @@ _MENU_GROUPS = (
         "items": (
             {"key": "enterprise-cards", "label": "企业卡管理", "permission": "ENTERPRISE_CARD_MANAGE", "path": "/enterprise-cards", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key": "vehicle-bindings", "label": "车辆绑定", "permission": "VEHICLE_BIND", "path":"/vehicles/bindings", "ready_scopes":{"R05":"ENTERPRISE"}},
+            {"key":"fleet-invitations","label":"成员邀请","permission":"DRIVER_MANAGE","path":"/fleet-invitations","ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "drivers", "label": "车队成员管理", "permission": "DRIVER_MANAGE", "path":"/fleet", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE", "path":"/quotas", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "fleet-orders", "label": "车队订单明细", "permission": "FLEET_ORDER_VIEW", "path": "/fleet-orders", "ready_scopes": {"R05": "ENTERPRISE"}},

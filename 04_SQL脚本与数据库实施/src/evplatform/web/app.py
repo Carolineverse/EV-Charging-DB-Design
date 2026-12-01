@@ -17,6 +17,7 @@ from evplatform.web.service_assignment_routes import router as service_assignmen
 from evplatform.web.service_refund_routes import router as service_refund_router
 from evplatform.web.enterprise_fleet_routes import router as enterprise_fleet_router
 from evplatform.web.enterprise_bill_routes import router as enterprise_bill_router
+from evplatform.web.invitation_routes import router as invitation_router
 from evplatform.web.security import TokenService
 from evplatform.web.maintenance_routes import router as maintenance_router
 
@@ -55,6 +56,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
         app.include_router(service_refund_router, prefix=prefix)
         app.include_router(enterprise_fleet_router, prefix=prefix)
         app.include_router(enterprise_bill_router, prefix=prefix)
+        app.include_router(invitation_router, prefix=prefix)
     return app
 
 

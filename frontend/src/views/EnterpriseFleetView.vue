@@ -77,7 +77,7 @@ onMounted(()=>refresh())
  <div v-loading="busy" class="fleet-page">
   <div class="panel-heading"><div><p class="eyebrow">FLEET OPERATIONS</p><h1>{{ title }}</h1><p class="enterprise-name">{{ auth.user?.display_name }}</p><p class="muted">{{ kind==='members'?'管理本企业成员资料与退队记录。':kind==='bindings'?'明确车辆、企业卡和用车人的使用关系。':'按成员和月份设置额度，核对已结清与预占金额。' }}</p></div><el-button :disabled="busy" @click="refresh(data.page)">刷新</el-button></div>
   <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/><el-alert v-if="success" :title="success" type="success" :closable="false" show-icon/>
-  <el-alert v-if="kind==='members'" title="当前可管理已有成员。新增成员的邀请确认流程正在准备，审核和启用后开放。" type="info" :closable="false"/>
+  <el-alert v-if="kind==='members'" title="新增成员请进入“成员邀请”，由司机本人确认加入；已有成员资料与退队在此管理。" type="info" :closable="false"/>
   <section v-if="kind!=='members'" class="panel section"><h2>{{ kind==='bindings'?'新增车辆绑定':'新建月度额度' }}</h2><form class="fleet-form" @submit.prevent="create">
    <label v-if="kind==='bindings'">企业卡<el-select v-model="form.enterprise_card_id" placeholder="选择本企业卡" filterable><el-option v-for="c in options.cards" :key="String(c.enterprise_card_id)" :value="String(c.enterprise_card_id)" :label="`${c.card_no} · ${c.enterprise_card_id}`"/></el-select></label>
    <label v-if="kind==='bindings'">车辆<el-select v-model="form.vehicle_id" placeholder="选择本企业车辆" filterable><el-option v-for="v in options.vehicles" :key="String(v.vehicle_id)" :value="String(v.vehicle_id)" :label="`${v.vehicle_model} · ${v.vehicle_id}`"/></el-select></label>
