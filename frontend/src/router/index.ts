@@ -42,6 +42,8 @@ const router = createRouter({
         { path: 'settlements', component: () => import('../views/BusinessListView.vue'), props: { kind: 'settlements' }, meta: { title: '结算台账' } },
         { path: 'enterprise-cards', component: () => import('../views/BusinessListView.vue'), props: { kind: 'cards' }, meta: { title: '企业卡管理' } },
         { path: 'workorders/:id(\\d+)', component: () => import('../views/WorkOrderDetailView.vue'), meta: { title: '工单详情', parentPage: 'workorders' } },
+        { path: 'staff-stations', component: () => import('../views/StaffingView.vue'), props: { kind: 'assignments' }, meta: { title: '员工场站分配' } },
+        { path: 'duties', component: () => import('../views/StaffingView.vue'), props: { kind: 'duties' }, meta: { title: '工程师值班管理' } },
         { path: 'workorders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'workorders' }, meta: { title: '维修工单' } },
         { path: 'modules/:key', component: () => import('../views/ModulePlaceholderView.vue') },
       ],
