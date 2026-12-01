@@ -37,8 +37,8 @@ _MENU_GROUPS = (
         "group": "设备运维",
         "items": (
             {"key": "monitoring", "label": "设备运行数据", "permission": "MONITORING_VIEW"},
-            {"key": "alarms", "label": "待处理告警", "permission": "ALARM_VIEW", "actions": ("ALARM_HANDLE", "ALARM_CREATE_MANUAL"), "path": "/alarms", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED", "R03": "ASSIGNED"}},
-            {"key": "workorders", "label": "维修工单", "permission": "WORKORDER_VIEW", "actions": ("WORKORDER_ACCEPT", "WORKORDER_UPDATE", "WORKORDER_URGE", "WORKORDER_REASSIGN"), "path": "/workorders", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
+            {"key": "alarms", "label": "待处理告警", "permission": "ALARM_VIEW", "actions": ("ALARM_HANDLE", "ALARM_CREATE_MANUAL", "WORKORDER_DISPATCH"), "path": "/alarms", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED", "R03": "ASSIGNED"}},
+            {"key": "workorders", "label": "维修工单", "permission": "WORKORDER_VIEW", "actions": ("WORKORDER_ACCEPT", "WORKORDER_UPDATE", "WORKORDER_URGE", "WORKORDER_REASSIGN", "WORKORDER_REVIEW"), "path": "/workorders", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
             {"key": "inspections", "label": "巡检与备件记录", "permission": "INSPECTION_RECORD", "actions": ("PARTS_REPLACEMENT_RECORD",)},
             {"key": "staff-stations", "label": "员工场站分配", "permission": "STAFF_STATION_MANAGE"},
             {"key": "duty", "label": "工程师值班", "permission": "DUTY_MANAGE"},

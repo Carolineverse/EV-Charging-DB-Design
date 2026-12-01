@@ -13,6 +13,9 @@ const auth = useAuthStore()
 const router = useRouter()
 const cardNumber = ref('')
 const saving = ref(false)
+const dispatchAlarm=ref('')
+const candidates=ref<{staff_id:string;staff_name:string}[]>([])
+const engineer=ref('')
 const success = ref('')
 type Cell = string | number | null
 type Column = { key: string; label: string; values?: Record<string, string> }
@@ -191,6 +194,16 @@ async function confirmBill(row: Record<string, Cell>) {
   } catch (reason) { error.value = reason instanceof Error ? reason.message : '确认失败' }
   finally { saving.value = false }
 }
+async function prepareDispatch(id:string){
+  error.value=''
+  try{candidates.value=(await request<{items:typeof candidates.value}>(`/api/alarms/${id}/dispatch-candidates`)).items;dispatchAlarm.value=id;engineer.value=''}catch(e){error.value=e instanceof Error?e.message:'无法读取可派工程师'}
+}
+async function dispatch(){
+  if(!engineer.value || saving.value)return
+  try{await ElMessageBox.confirm('确认向选定工程师派发此告警？系统会再次核验在岗、可接单和场站分配。','首次派单',{confirmButtonText:'确认派单',cancelButtonText:'取消'})}catch{return}
+  saving.value=true;error.value=''
+  try{const response=await request<{work_order_id:string}>(`/api/alarms/${dispatchAlarm.value}/dispatch`,{method:'POST',body:JSON.stringify({engineer_staff_id:engineer.value})});await router.push(`/admin/workorders/${response.work_order_id}`)}catch(e){error.value=e instanceof Error?e.message:'派单失败'}finally{saving.value=false}
+}
 async function showOrder(id: string) {
   await router.push(`/${portalBase(auth.user!.role_code)}/orders/${id}`)
 }
@@ -208,6 +221,7 @@ async function showOrder(id: string) {
       <el-button type="primary" native-type="submit" :disabled="loading">查询</el-button>
     </form>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
+    <section v-if="kind==='alarms' && dispatchAlarm" class="panel"><h3>告警 {{ dispatchAlarm }} · 首次派单</h3><p>仅显示在岗、可接单且有该场站有效分配的工程师。</p><el-select v-model="engineer" placeholder="选择工程师"><el-option v-for="item in candidates" :key="item.staff_id" :label="item.staff_name" :value="item.staff_id"/></el-select><el-button type="primary" :disabled="!engineer || saving" @click="dispatch">确认派单</el-button><el-button @click="dispatchAlarm=''">取消</el-button><el-empty v-if="!candidates.length" description="当前没有符合条件的工程师，请核对值班和场站分配"/></section>
     <el-table v-loading="loading" :data="result.items" class="data-table" :empty-text="error ? '数据暂不可用' : '当前范围内暂无记录'">
       <el-table-column v-for="column in config.columns" :key="column.key" :label="column.label" min-width="130" show-overflow-tooltip>
         <template #default="{ row }">{{ format(row[column.key], column) }}</template>
@@ -215,6 +229,7 @@ async function showOrder(id: string) {
       <el-table-column v-if="kind === 'workorders'" label="操作" width="120">
         <template #default="{ row }"><router-link :to="`/${portalBase(auth.user!.role_code)}/workorders/${row.work_order_id}`" class="text-link">查看详情</router-link></template>
       </el-table-column>
+      <el-table-column v-if="kind==='alarms' && auth.hasPermission('WORKORDER_DISPATCH')" label="派单" width="120"><template #default="{row}"><el-button link type="primary" @click="prepareDispatch(String(row.alarm_id))">首次派单</el-button></template></el-table-column>
       <el-table-column v-if="kind === 'orders'" label="账单" width="120"><template #default="{ row }"><el-button link type="primary" @click="showOrder(String(row.order_id))">费用明细</el-button></template></el-table-column>
       <el-table-column v-if="kind === 'monthlyBills' && auth.hasPermission('ENTERPRISE_BILL_CONFIRM')" label="操作" width="120">
         <template #default="{ row }"><el-button v-if="row.settlement_state === 'GENERATED'" type="primary" :loading="saving" @click="confirmBill(row)">确认账单</el-button></template>

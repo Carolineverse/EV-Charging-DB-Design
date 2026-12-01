@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { request } from '../api'
@@ -8,14 +8,18 @@ import { displayCell } from '../status'
 const route=useRoute()
 const auth=useAuthStore()
 type WorkOrder={work_order_id:string;status:string;station_name:string;address:string;pile_id:string;pile_status:string;gun_id:string|null;alarm_name:string;alarm_description:string;alarm_status:string;engineer_name:string;assigned_at:string;accepted_at:string|null;arrival_at:string|null;repaired_at:string|null;result:string|null;parts_replaced:string|null;accept_deadline:string;arrival_deadline:string|null}
-const data=ref<{workorder:WorkOrder;events:{action_code:string;occurred_at:string}[]}|null>(null)
+const data=ref<{workorder:WorkOrder;events:{action_code:string;occurred_at:string}[];reviews:{decision:string;review_evidence:string;device_recovery_evidence:string|null;reviewed_at:string;reviewer_name:string}[]}|null>(null)
 const error=ref('')
 const success=ref('')
 const busy=ref(false)
 const result=ref('')
 const parts=ref('')
+const reviewEvidence=ref('')
+const deviceEvidence=ref('')
+const reviewKey=ref(crypto.randomUUID())
+watch([reviewEvidence,deviceEvidence],()=>{reviewKey.value=crypto.randomUUID()})
 const states:Record<string,string>={PENDING_ACCEPT:'待接单',PENDING_ARRIVAL:'待到场',PROCESSING:'维修中',PENDING_REVIEW:'待复核',COMPLETED:'已完成',TERMINATED:'已终止'}
-const events:Record<string,string>={ACCEPTANCE_FIXTURE_CREATE:'建立工单',ACCEPT:'工程师接单',ARRIVAL:'登记到场',REPAIR_SUBMIT:'提交维修结果'}
+const events:Record<string,string>={REVIEW_APPROVED:'复核通过',REVIEW_RETURNED:'退回维修',ACCEPTANCE_FIXTURE_CREATE:'建立工单',ACCEPT:'工程师接单',ARRIVAL:'登记到场',REPAIR_SUBMIT:'提交维修结果'}
 const editable=computed(()=>auth.user?.role_code==='R02' && auth.hasPermission('WORKORDER_UPDATE'))
 async function load(){
   data.value=await request(`/api/workorders/${route.params.id}`)
@@ -39,6 +43,13 @@ async function act(action:'accept'|'arrival'|'repair'){
     success.value={accept:'已接单，请前往场站',arrival:'已登记到场，可以开始维修',repair:'维修结果已提交，等待复核'}[action]
     await load()
   }catch(e){error.value=e instanceof Error?e.message:'操作失败'}finally{busy.value=false}
+}
+async function review(decision:'APPROVED'|'RETURNED'){
+  if(busy.value)return
+  if(!reviewEvidence.value.trim() || (decision==='APPROVED'&&!deviceEvidence.value.trim())){error.value='请填写复核依据；通过时还须填写设备恢复核验依据';return}
+  try{await ElMessageBox.confirm(decision==='APPROVED'?'确认维修结果和设备恢复核验依据。存在其他阻断告警、离线或占用时，系统将保留设备状态。':'退回后工程师可以补充维修结果，原提交和复核记录会保留。','确认复核',{confirmButtonText:'确认',cancelButtonText:'取消'})}catch{return}
+  busy.value=true;error.value=''
+  try{await request(`/api/workorders/${route.params.id}/review`,{method:'POST',body:JSON.stringify({request_id:reviewKey.value,decision,review_evidence:reviewEvidence.value,device_recovery_evidence:deviceEvidence.value})});success.value=decision==='APPROVED'?'复核完成，请核对设备当前状态':'已退回工程师处理';await load()}catch(e){error.value=e instanceof Error?e.message:'复核失败'}finally{busy.value=false}
 }
 onMounted(refresh)
 </script>
@@ -76,6 +87,10 @@ onMounted(refresh)
         <template v-else><p class="maintenance-copy">{{ data.workorder.result || '尚未提交维修记录' }}</p><p class="muted">更换备件：{{ data.workorder.parts_replaced || '无记录' }}</p></template>
         <el-alert v-if="data.workorder.status==='PENDING_REVIEW'" title="维修记录已提交，等待复核。设备是否恢复以核验结果为准。" type="info" :closable="false" show-icon/>
       </section>
+      <section v-if="data.workorder.status==='PENDING_REVIEW' && auth.hasPermission('WORKORDER_REVIEW')" class="panel maintenance-section">
+        <h2>独立复核</h2><div class="maintenance-form"><label for="review-evidence">复核依据</label><el-input id="review-evidence" v-model="reviewEvidence" type="textarea" :rows="3" maxlength="1000" placeholder="填写维修结果核对情况或退回原因"/><label for="device-evidence">设备恢复核验依据（通过时必填）</label><el-input id="device-evidence" v-model="deviceEvidence" type="textarea" :rows="3" maxlength="1000" placeholder="填写现场复测结果、核验时间与证据编号"/><div><el-button type="primary" @click="review('APPROVED')" :disabled="busy">复核通过</el-button><el-button @click="review('RETURNED')" :disabled="busy">退回维修</el-button></div></div>
+      </section>
+      <section v-if="data.reviews?.length" class="panel maintenance-section"><h2>复核历史</h2><article v-for="(item,index) in data.reviews" :key="index"><p>{{ item.decision==='APPROVED'?'通过':'退回' }} · {{ item.reviewer_name }} · {{ displayCell(item.reviewed_at,'reviewed_at') }}</p><p class="maintenance-copy">{{ item.review_evidence }}</p><p v-if="item.device_recovery_evidence" class="maintenance-copy">恢复核验依据：{{ item.device_recovery_evidence }}</p></article></section>
       <section class="panel maintenance-section"><h2>处理记录</h2><div v-for="(event,index) in data.events" :key="index" class="charge-command"><span>{{ events[event.action_code] || event.action_code }}</span><span>{{ displayCell(event.occurred_at,'occurred_at') }}</span></div><el-empty v-if="!data.events.length" description="暂无处理记录"/></section>
     </template>
   </div>

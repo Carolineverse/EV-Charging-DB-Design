@@ -1,4 +1,4 @@
-/* REVIEW ONLY. Not included in install_all.sql. No migration has been executed.
+﻿/* REVIEW ONLY. Not included in install_all.sql. No migration has been executed.
    Target: approved independent EV_WEB_TEST only. Change the guard only after
    explicit approval of this exact script and execution time. */
 SET XACT_ABORT ON;
@@ -32,15 +32,14 @@ BEGIN TRY
     );
     CREATE INDEX IX_WorkOrderReview_order_time ON dbo.WorkOrderReview(work_order_id,reviewed_at);
 
-    DECLARE @next BIGINT;
-    SELECT @next=COALESCE(MAX(permission_id),0)+1 FROM dbo.SysPermission WITH (UPDLOCK,HOLDLOCK);
-    INSERT dbo.SysPermission(permission_id,permission_code,permission_name,module_code,action_code,description)
-    VALUES(@next,'WORKORDER_REVIEW',N'复核维修工单','C','REVIEW',N'R01复核维修结果；禁止维修提交人自审；通过须有恢复证据。'),
-          (@next+1,'WORKORDER_DISPATCH',N'首次派发维修工单','C','DISPATCH',N'只派给在岗、可接单且有该场站有效分配的工程师。');
+    -- EV_WEB_TEST live metadata: SysPermission.permission_id is IDENTITY.
+    -- Let SQL Server allocate IDs; link grants by the unique permission code.
+    INSERT dbo.SysPermission(permission_code,permission_name,module_code,action_code,description)
+    VALUES('WORKORDER_REVIEW',N'复核维修工单','C','REVIEW',N'R01复核维修结果；禁止维修提交人自审；通过须有恢复证据。'),
+          ('WORKORDER_DISPATCH',N'首次派发维修工单','C','DISPATCH',N'只派给在岗、可接单且有该场站有效分配的工程师。');
     INSERT dbo.RolePermission(role_id,permission_id,data_scope)
-    SELECT role_id,@next,'ALL' FROM dbo.SysRole WHERE role_code='R01';
-    INSERT dbo.RolePermission(role_id,permission_id,data_scope)
-    SELECT role_id,@next+1,'ALL' FROM dbo.SysRole WHERE role_code='R01';
+    SELECT r.role_id,p.permission_id,'ALL' FROM dbo.SysRole r CROSS JOIN dbo.SysPermission p
+    WHERE r.role_code='R01' AND p.permission_code IN ('WORKORDER_REVIEW','WORKORDER_DISPATCH');
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH

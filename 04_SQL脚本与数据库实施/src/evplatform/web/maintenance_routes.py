@@ -41,7 +41,8 @@ def detail(work_order_id:int, account=Depends(require_permission('WORKORDER_VIEW
         SELECT action_code,occurred_at FROM dbo.OperationLog
         WHERE object_type='WorkOrder' AND object_id=:id ORDER BY occurred_at,log_id
     '''), {'id':str(work_order_id)}).mappings().all()
-    return {'workorder':dict(row),'events':[dict(r) for r in events]}
+    reviews=session.execute(text("SELECT r.decision,r.review_evidence,r.device_recovery_evidence,r.reviewed_at,COALESCE(f.staff_name,a.username) reviewer_name FROM dbo.WorkOrderReview r JOIN dbo.SysAccount a ON a.account_id=r.reviewer_account_id LEFT JOIN dbo.StaffProfile f ON f.account_id=a.account_id WHERE r.work_order_id=:id ORDER BY r.review_id"),{'id':work_order_id}).mappings().all()
+    return {'workorder':dict(row),'events':[dict(r) for r in events],'reviews':[dict(r) for r in reviews]}
 
 
 def lock_assigned(session, account, order_id, *, alarm_first=False):
