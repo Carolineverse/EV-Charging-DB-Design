@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from evplatform.services import log_operation
+from evplatform.workorder_timing import response_state
 from evplatform.web.business_routes import ENGINEER_WORKORDER_SCOPE
 from evplatform.web.dependencies import get_session, require_permission
 
@@ -24,7 +25,7 @@ def detail(work_order_id:int, account=Depends(require_permission('WORKORDER_VIEW
     condition = scope(account)
     row = session.execute(text(f'''
         SELECT CONVERT(varchar(20),w.work_order_id) work_order_id,w.status,w.assigned_at,w.accepted_at,
-            w.accept_deadline,w.arrival_at,w.arrival_deadline,w.repaired_at,w.parts_replaced,w.result,
+            w.accept_deadline,w.accept_urged_at,w.accept_urge_deadline,w.arrival_at,w.arrival_deadline,w.arrival_urged_at,w.arrival_urge_deadline,w.repaired_at,w.parts_replaced,w.result,
             w.engineer_staff_id,f.staff_name engineer_name,CONVERT(varchar(20),a.alarm_id) alarm_id,
             a.status alarm_status,d.alarm_name,a.alarm_description,p.pile_id,p.status pile_status,
             a.gun_id,s.station_name,s.address
@@ -42,7 +43,8 @@ def detail(work_order_id:int, account=Depends(require_permission('WORKORDER_VIEW
         WHERE object_type='WorkOrder' AND object_id=:id ORDER BY occurred_at,log_id
     '''), {'id':str(work_order_id)}).mappings().all()
     reviews=session.execute(text("SELECT r.decision,r.review_evidence,r.device_recovery_evidence,r.reviewed_at,COALESCE(f.staff_name,a.username) reviewer_name FROM dbo.WorkOrderReview r JOIN dbo.SysAccount a ON a.account_id=r.reviewer_account_id LEFT JOIN dbo.StaffProfile f ON f.account_id=a.account_id WHERE r.work_order_id=:id ORDER BY r.review_id"),{'id':work_order_id}).mappings().all()
-    return {'workorder':dict(row),'events':[dict(r) for r in events],'reviews':[dict(r) for r in reviews]}
+    now=session.execute(text('SELECT SYSDATETIME()')).scalar_one()
+    return {'workorder':dict(row),'events':[dict(r) for r in events],'reviews':[dict(r) for r in reviews], 'response':response_state(row,now),'server_time':now}
 
 
 def lock_assigned(session, account, order_id, *, alarm_first=False):

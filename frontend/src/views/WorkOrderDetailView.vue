@@ -8,7 +8,7 @@ import { displayCell } from '../status'
 const route=useRoute()
 const auth=useAuthStore()
 type WorkOrder={work_order_id:string;status:string;station_name:string;address:string;pile_id:string;pile_status:string;gun_id:string|null;alarm_name:string;alarm_description:string;alarm_status:string;engineer_name:string;engineer_staff_id:string;assigned_at:string;accepted_at:string|null;arrival_at:string|null;repaired_at:string|null;result:string|null;parts_replaced:string|null;accept_deadline:string;arrival_deadline:string|null}
-const data=ref<{workorder:WorkOrder;events:{action_code:string;occurred_at:string;reason?:string|null}[];reviews:{decision:string;review_evidence:string;device_recovery_evidence:string|null;reviewed_at:string;reviewer_name:string}[]}|null>(null)
+const data=ref<{response:{phase:'ACCEPT'|'ARRIVAL'|null;state:string;deadline:string|null;urged_at:string|null;grace_deadline:string|null};workorder:WorkOrder;events:{action_code:string;occurred_at:string;reason?:string|null}[];reviews:{decision:string;review_evidence:string;device_recovery_evidence:string|null;reviewed_at:string;reviewer_name:string}[]}|null>(null)
 const error=ref('')
 const success=ref('')
 const busy=ref(false)
@@ -82,6 +82,8 @@ onMounted(refresh)
         <div class="panel-heading"><h2>{{ data.workorder.alarm_name }}</h2><el-tag>{{ states[data.workorder.status] }}</el-tag></div>
         <p>{{ data.workorder.station_name }} · {{ data.workorder.address }}</p>
         <p class="muted">{{ data.workorder.alarm_description }}</p>
+        <el-alert v-if="data.response?.state==='OVERDUE'" :title="data.response.phase==='ACCEPT'?'该工单已超过接单截止时间':'该工单已超过到场截止时间'" type="warning" :closable="false" show-icon/>
+        <el-alert v-if="data.response?.state==='UNKNOWN'" title="该历史工单缺少当前阶段的截止时间，需核对原记录；系统未自动补写。" type="info" :closable="false" show-icon/>
         <el-descriptions :column="2">
           <el-descriptions-item label="设备">{{ data.workorder.pile_id }}{{ data.workorder.gun_id ? ' / '+data.workorder.gun_id : '' }}</el-descriptions-item>
           <el-descriptions-item label="当前设备状态">{{ displayCell(data.workorder.pile_status,'status') }}</el-descriptions-item>
@@ -89,6 +91,7 @@ onMounted(refresh)
           <el-descriptions-item label="派单时间">{{ displayCell(data.workorder.assigned_at,'assigned_at') }}</el-descriptions-item>
           <el-descriptions-item label="接单截止">{{ displayCell(data.workorder.accept_deadline,'accept_deadline') }}</el-descriptions-item>
           <el-descriptions-item label="接单时间">{{ displayCell(data.workorder.accepted_at,'accepted_at') }}</el-descriptions-item>
+          <el-descriptions-item label="到场截止">{{ displayCell(data.workorder.arrival_deadline,'arrival_deadline') }}</el-descriptions-item>
           <el-descriptions-item label="到场时间">{{ displayCell(data.workorder.arrival_at,'arrival_at') }}</el-descriptions-item>
           <el-descriptions-item label="维修提交时间">{{ displayCell(data.workorder.repaired_at,'repaired_at') }}</el-descriptions-item>
         </el-descriptions>
