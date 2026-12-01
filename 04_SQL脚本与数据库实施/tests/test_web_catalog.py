@@ -46,7 +46,12 @@ def test_catalog_covers_the_real_permission_dictionary():
         for code in (item["permission"], *item.get("actions", ()))
     }
     assert len(seed_codes()) == 70
-    assert catalog_codes == seed_codes()
+    # The baseline seed stays unchanged; approved additive migrations extend it.
+    migration = (Path(__file__).parents[2] / 'docs' / 'review' / '运维复核与首次派单_待审批.sql').read_text(encoding='utf-8-sig')
+    inserted = migration.split('INSERT dbo.SysPermission(', 1)[1].split('INSERT dbo.RolePermission', 1)[0]
+    added_codes = set(re.findall(r"\('([A-Z_]+)',N'", inserted))
+    assert added_codes == {'WORKORDER_REVIEW', 'WORKORDER_DISPATCH'}
+    assert catalog_codes == seed_codes() | added_codes
 
 
 def test_navigation_only_returns_granted_role_pages():
