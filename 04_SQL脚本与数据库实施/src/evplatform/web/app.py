@@ -23,6 +23,7 @@ from evplatform.web.enterprise_monthly_generation_routes import router as enterp
 from evplatform.web.personal_invoice_routes import router as personal_invoice_router
 from evplatform.web.feedback_routes import router as feedback_router
 from evplatform.web.alarm_check_routes import router as alarm_check_router
+from evplatform.web.tariff_publication_routes import router as tariff_publication_router
 from evplatform.web.invitation_routes import router as invitation_router
 from evplatform.web.enterprise_application_routes import router as enterprise_application_router
 from evplatform.web.enterprise_review_routes import router as enterprise_review_router
@@ -93,6 +94,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
         app.include_router(personal_invoice_router, prefix=prefix)
         app.include_router(feedback_router, prefix=prefix)
         app.include_router(alarm_check_router, prefix=prefix)
+        app.include_router(tariff_publication_router, prefix=prefix)
         app.include_router(invitation_router, prefix=prefix)
         app.include_router(enterprise_application_router, prefix=prefix)
         app.include_router(enterprise_review_router, prefix=prefix)

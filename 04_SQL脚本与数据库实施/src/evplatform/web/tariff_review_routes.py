@@ -54,6 +54,8 @@ def checked(session,draft_id,account):
 
 
 def current_state(session,row):
+    if session.execute(text("SELECT OBJECT_ID('dbo.PublicTariffPublication','U')")).scalar_one() is not None:
+        if session.execute(text('SELECT 1 FROM dbo.PublicTariffPublication WHERE request_id=:id'),{'id':str(row['request_id'])}).first():return 'PUBLISHED'
     draft=session.execute(text('SELECT draft_revision=revision,draft_payload FROM dbo.PublicTariffDraft WHERE draft_id=:id'),{'id':str(row['draft_id'])}).mappings().one_or_none()
     if draft is None or bytes(draft['draft_revision'])!=bytes(row['draft_revision']):return 'STALE'
     body=Draft.model_validate_json(row['draft_payload'])

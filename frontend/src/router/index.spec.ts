@@ -62,7 +62,7 @@ describe('application entry routing', () => {
   it('recognizes publication preparation as a child of the existing review permission', () => {
     const route=router.resolve('/admin/price-reviews/example/publication')
     expect(route.meta.parentPage).toBe('price-reviews')
-    expect(route.meta.title).toBe('发布前核对')
+    expect(route.meta.title).toBe('价格发布')
   })
 
   it('denies publication preparation when the account cannot open reviews', async () => {

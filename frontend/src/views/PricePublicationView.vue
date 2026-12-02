@@ -1,51 +1,30 @@
 <script setup lang="ts">
-import {onMounted,ref,watch} from 'vue'
+import {onMounted,ref,watch,nextTick} from 'vue'
 import {useRoute} from 'vue-router'
+import {ElCheckbox,ElMessage,ElTableColumn} from 'element-plus'
 import {request} from '../api'
 import type {Comparison} from '../tariffs'
+import {feedbackTime} from '../feedback'
 import TariffPriceTable from '../components/TariffPriceTable.vue'
+import '../feedback.css'
 const route=useRoute()
-type Detail={snapshot:Comparison;state:string;submitted_by:string;reviewed_by:string|null;opinion:string|null;publication_check_enabled?:boolean}
-type Check={checks:{label:string;passed:boolean}[];issues:string[];conditions_met:boolean;checked_at:string;notice:string}
-const detail=ref<Detail|null>(null),check=ref<Check|null>(null),busy=ref(false),error=ref('')
-let generation=0
-async function load(){
-  const current=++generation,id=String(route.params.id)
-  busy.value=true;error.value='';detail.value=null;check.value=null
-  try{
-    const value=await request<Detail>(`/api/admin/price-reviews/${encodeURIComponent(id)}`)
-    if(current!==generation)return
-    detail.value=value
-    if(!value.publication_check_enabled){error.value='当前服务未启用发布条件检查';return}
-    const result=await request<Check>(`/api/admin/price-reviews/${encodeURIComponent(id)}/publication-check`)
-    if(current===generation)check.value=result
-  }catch(e){if(current===generation)error.value=e instanceof Error?e.message:'加载失败，请重试'}
-  finally{if(current===generation)busy.value=false}
-}
+interface Rate {billing_rule_id:string;period_type:string;period_start_time:string;period_end_time:string;electricity_price:string;service_price:string}
+interface Plan {state:string;station_name?:string;start_date?:string;end_date?:string;continuation_from?:string;issues?:string[];baseline_version?:string;plan_hash?:string;continuation_hash?:string;publication_enabled?:boolean;can_publish:boolean;continuation?:{free_minutes:number;minimum_amount:string;periods:Rate[]};publication?:{published_at:string}}
+const activePanel=ref<HTMLElement|null>(null),pageRoot=ref<HTMLElement|null>(null)
+const detail=ref<{snapshot:Comparison}|null>(null),plan=ref<Plan|null>(null),busy=ref(false),saving=ref(false),error=ref(''),step=ref(1),confirmed=ref(false)
+let generation=0,requestId=crypto.randomUUID()
+watch([()=>plan.value?.plan_hash,confirmed],()=>{requestId=crypto.randomUUID()},{flush:'sync'})
+async function load(){const current=++generation;busy.value=true;error.value='';try{const id=encodeURIComponent(String(route.params.id));const value=await request<{snapshot:Comparison}>('/api/admin/price-reviews/'+id);const data=await request<Plan>('/api/admin/price-reviews/'+id+'/publication-plan');if(current===generation){detail.value=value;plan.value=data;confirmed.value=false;step.value=1}}catch(e){if(current===generation){detail.value=null;plan.value=null;error.value=e instanceof Error?e.message:'读取失败'}}finally{if(current===generation)busy.value=false}}
+function next(){error.value='';if(plan.value?.issues?.length){error.value=plan.value.issues.join('；');ElMessage.warning(error.value);return}if(step.value===2&&!confirmed.value){error.value='请先核对并确认到期接续价格';ElMessage.warning(error.value);return}step.value++;void nextTick(()=>activePanel.value?.scrollIntoView({block:'start'}))}
+async function publish(){if(!plan.value?.can_publish||saving.value)return;saving.value=true;error.value='';try{await request('/api/admin/price-reviews/'+encodeURIComponent(String(route.params.id))+'/publish',{method:'POST',body:JSON.stringify({request_id:requestId,plan_hash:plan.value.plan_hash,continuation_hash:plan.value.continuation_hash,baseline_version:plan.value.baseline_version,confirm_continuation:confirmed.value})});ElMessage.success('价格计划已发布');await load();await nextTick();pageRoot.value?.scrollIntoView({block:'start'})}catch(e){error.value=e instanceof Error?e.message:'发布失败'}finally{saving.value=false}}
 onMounted(load);watch(()=>route.params.id,load)
 </script>
-<template>
-  <div class="publication-page" v-loading="busy">
-    <header class="page-intro"><div><h1>发布前核对</h1><p class="muted">核对方案与接续价格，当前不执行发布。</p></div><router-link :to="`/admin/price-reviews/${route.params.id}`">返回审核详情</router-link></header>
-    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
-    <section v-if="detail" class="panel">
-      <h2>{{detail.snapshot.station_name}}</h2>
-      <dl class="facts"><div><dt>适用日期（含结束日）</dt><dd>{{detail.snapshot.start_date}} — {{detail.snapshot.end_date}}</dd></div><div><dt>提交人</dt><dd>{{detail.submitted_by}}</dd></div><div><dt>审核人</dt><dd>{{detail.reviewed_by??'尚未审核'}}</dd></div><div><dt>审核意见</dt><dd>{{detail.opinion??'暂无'}}</dd></div></dl>
-      <h3>提交审核时的新旧价格</h3><TariffPriceTable :value="detail.snapshot"/>
-    </section>
-    <section class="panel">
-      <div class="check-heading"><h2>当前发布条件</h2><el-button :disabled="busy" @click="load">重新检查</el-button></div>
-      <template v-if="check">
-        <el-alert :title="check.conditions_met?'当前条件检查通过，正式发布功能尚未开放':'仍有待处理项'" :type="check.conditions_met?'success':'warning'" :closable="false" show-icon/>
-        <ul class="check-list"><li v-for="item in check.checks" :key="item.label"><span>{{item.label}}</span><el-tag :type="item.passed?'success':'warning'">{{item.passed?'通过':'待处理'}}</el-tag></li></ul>
-        <ul v-if="check.issues.length" class="issues"><li v-for="issue in check.issues" :key="issue">{{issue}}</li></ul>
-        <p class="muted">检查时间：{{check.checked_at.replace('T',' ')}}</p>
-        <p class="muted">{{check.notice}}</p>
-      </template>
-      <el-empty v-else-if="!busy" description="未取得检查结果，请重新检查"/>
-    </section>
-  </div>
-</template>
-<style scoped>
-.publication-page{display:grid;gap:20px}.publication-page h2{margin-top:0}.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:24px 0}.facts dt{font-size:13px;color:#526774}.facts dd{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.check-heading,.check-list li{display:flex;align-items:center;justify-content:space-between;gap:16px}.check-list{list-style:none;padding:0}.check-list li{padding:16px 0;border-bottom:1px solid #dce5e9}.issues{padding-left:24px;color:#885b13;line-height:1.9}.publication-page .muted{font-size:14px;line-height:1.7}@media(max-width:640px){.facts{grid-template-columns:1fr}}
-</style>
+<template><div ref="pageRoot" class="feedback-page publication-page" v-loading="busy"><header><h1>{{plan?.state==='PUBLISHED'?'价格发布结果':'发布价格'}}</h1><router-link :to="'/admin/price-reviews/'+route.params.id">返回审核详情</router-link></header><el-alert v-if="error" :title="error" type="error" :closable="false"/>
+ <section v-if="detail&&plan" class="panel fb-panel"><div class="fb-heading"><h2>{{detail.snapshot.station_name}}</h2><el-tag :type="plan.state==='PUBLISHED'?'success':plan.issues?.length?'warning':'info'">{{plan.state==='PUBLISHED'?'已发布':plan.issues?.length?'待核对':'待发布'}}</el-tag></div><dl class="fb-facts"><dt>适用日期</dt><dd>{{detail.snapshot.start_date}} 至 {{detail.snapshot.end_date}}</dd><dt v-if="plan.continuation_from">接续开始</dt><dd v-if="plan.continuation_from">{{feedbackTime(plan.continuation_from)}}</dd><dt v-if="plan.publication">发布时间</dt><dd v-if="plan.publication">{{feedbackTime(plan.publication.published_at)}}</dd></dl><p v-if="plan.state==='PUBLISHED'" class="fb-reply">价格计划已安排。临时价格在适用日期内执行，到期接续已核定的常规价格。</p></section>
+ <template v-if="plan&&plan.state!=='PUBLISHED'"><nav class="fb-steps"><span><b v-if="step===1">1 核对方案</b><template v-else>1 核对方案</template></span><span><b v-if="step===2">2 到期接续</b><template v-else>2 到期接续</template></span><span><b v-if="step===3">3 确认发布</b><template v-else>3 确认发布</template></span></nav><section ref="activePanel" class="panel fb-panel"><el-alert v-for="issue in plan.issues??[]" :key="issue" :title="issue" type="warning" :closable="false"/>
+  <template v-if="step===1&&detail"><h2>本次价格调整</h2><TariffPriceTable :value="detail.snapshot"/></template>
+  <template v-else-if="step===2"><h2>到期接续价格</h2><template v-if="plan.continuation"><dl class="fb-facts"><dt>免费时长</dt><dd>{{plan.continuation.free_minutes}} 分钟</dd><dt>起步金额</dt><dd>¥{{plan.continuation.minimum_amount}}</dd></dl><el-table :data="plan.continuation.periods" stripe><el-table-column prop="period_type" label="时段" width="90"/><el-table-column prop="period_start_time" label="开始" min-width="120"/><el-table-column label="结束" min-width="120"><template #default="{row}">{{row.period_end_time==='00:00:00'?'24:00:00':row.period_end_time}}</template></el-table-column><el-table-column prop="electricity_price" label="电价（元/kWh）" min-width="160"/><el-table-column prop="service_price" label="服务费（元/kWh）" min-width="160"/></el-table><el-checkbox v-model="confirmed" class="continuation-confirm">已核对到期接续的常规价格</el-checkbox></template></template>
+  <template v-else-if="step===3"><h2>确认发布安排</h2><dl class="fb-facts"><dt>临时价格</dt><dd>{{detail?.snapshot.start_date}} 至 {{detail?.snapshot.end_date}}，包含结束日</dd><dt>到期接续</dt><dd>{{feedbackTime(plan.continuation_from)}} 起接续已核定的常规价格</dd></dl><p class="fb-muted">按费用段发生时适用的价格计费；已结束订单金额不重算。</p><el-alert v-if="!plan.publication_enabled" title="发布操作尚未启用" type="info" :closable="false"/></template>
+  <footer class="fb-actions"><el-button :disabled="saving" @click="load">重新核对</el-button><el-button v-if="step>1" :disabled="saving" @click="step--;error=''">上一步</el-button><el-button v-if="step<3" type="primary" :disabled="saving" @click="next">下一步</el-button><el-button v-else type="primary" :loading="saving" :disabled="!plan.can_publish||!confirmed" @click="publish">确认发布价格计划</el-button></footer>
+ </section></template></div></template>
+<style scoped>.publication-page .fb-panel>.el-alert{margin-bottom:14px}.continuation-confirm{margin-top:22px}.publication-page .fb-steps{margin-bottom:0}.publication-page .fb-facts{margin-top:22px}</style>

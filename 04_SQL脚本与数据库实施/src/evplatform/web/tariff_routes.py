@@ -135,7 +135,7 @@ def list_drafts(page:int=Query(1,ge=1), size:int=Query(20,ge=1,le=100),
     from evplatform.web.tariff_review_routes import ready,request_row,current_state
     require_storage(session)
     total=session.execute(text('SELECT COUNT(*) FROM dbo.PublicTariffDraft')).scalar_one()
-    rows=session.execute(text("""SELECT d.draft_id,s.station_name,d.updated_at,a.username updated_by,
+    rows=session.execute(text("""SELECT d.draft_id,d.revision current_revision,s.station_name,d.updated_at,a.username updated_by,
         JSON_VALUE(d.draft_payload,'$.effective_from') effective_from,
         JSON_VALUE(d.draft_payload,'$.start_date') start_date,JSON_VALUE(d.draft_payload,'$.end_date') end_date
         FROM dbo.PublicTariffDraft d JOIN dbo.ChargingStation s ON s.station_id=d.station_id
@@ -146,9 +146,13 @@ def list_drafts(page:int=Query(1,ge=1), size:int=Query(20,ge=1,le=100),
     items=[]
     for row in rows:
         item={**dict(row),'draft_id':str(row['draft_id']),'review_state':'DRAFT'}
+        item.pop('current_revision',None)
         if reviews_on:
             latest=session.execute(text('SELECT TOP(1) request_id FROM dbo.TariffReviewRequest WHERE draft_id=:id ORDER BY submitted_at DESC,request_id DESC'),{'id':str(row['draft_id'])}).scalar_one_or_none()
-            if latest is not None:item['review_state']=current_state(session,request_row(session,latest))
+            if latest is not None:
+                review=request_row(session,latest)
+                item['review_state']=current_state(session,review)
+                if item['review_state']=='PUBLISHED' and bytes(row['current_revision'])!=bytes(review['draft_revision']):item['review_state']='STALE'
         items.append(item)
     return {'total':total,'items':items}
 

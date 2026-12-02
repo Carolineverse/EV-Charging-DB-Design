@@ -1,4 +1,6 @@
--- REVIEW ONLY: new immutable release receipt and dedicated version sequence.
+-- Disabled review copy retained after explicit approval and successful application.
+-- Applied after full rollback rehearsal; all existing prices/orders/grants preserved.
+-- Do not execute again. The execution switch deliberately remains zero.
 -- No formal tariff mutation, no new grants. Publisher transaction is a later change.
 SET XACT_ABORT ON;
 SET QUOTED_IDENTIFIER ON;
