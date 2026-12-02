@@ -22,8 +22,8 @@ with TestClient(app) as client:
             continue
         assert response.status_code==200,response.text
         station=next(s for s in response.json()['stations'] if s['station_id']=='QH_SIM_ST')
-        body=dict(station_id=station['station_id'],effective_from=(now+timedelta(days=2)).isoformat(timespec='seconds'),
-                  free_minutes=15,minimum_amount='1.00',reason='只读接口验收，不发布',periods=[
+        body=dict(station_id=station['station_id'],effective_from=(now+timedelta(days=2)).strftime('%Y-%m-%dT00:00:00'),
+                  start_date=(now+timedelta(days=2)).date().isoformat(),end_date=None,free_minutes=15,minimum_amount='1.00',reason='只读接口验收，不发布',periods=[
                   dict(start='00:00:00',end='12:00:00',electricity='0.9',service='0.3'),
                   dict(start='12:00:00',end='00:00:00',electricity='1.2',service='0.3')])
         result=client.post('/api/admin/tariffs/preview',headers=headers,json=body)
@@ -31,7 +31,7 @@ with TestClient(app) as client:
         assert result.json()['validation_passed'] and not result.json()['publication_enabled'],result.text
         body['periods'][0]['end']='11:00:00'
         assert client.post('/api/admin/tariffs/preview',headers=headers,json=body).json()['errors']
-        body['effective_from']=(now-timedelta(days=1)).isoformat(timespec='seconds')
+        body['effective_from']=(now-timedelta(days=1)).strftime('%Y-%m-%dT00:00:00');body['start_date']=(now-timedelta(days=1)).date().isoformat()
         assert len(client.post('/api/admin/tariffs/preview',headers=headers,json=body).json()['errors'])>=2
     assert client.get('/api/admin/tariffs/options').status_code==401
 print('PASS read-only options/preview, gap/past time, all five roles and unauthenticated access')

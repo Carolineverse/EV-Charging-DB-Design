@@ -27,3 +27,27 @@ def test_money_precision_and_finite_values(amount):
 def test_reason_cannot_be_blank():
     with pytest.raises(ValidationError):
         Draft(station_id='S',effective_from='2027-01-01T00:00:00',free_minutes=0,minimum_amount='0',reason='   ',periods=[period(0,12)])
+
+def test_full_day_24_label_normalizes_to_midnight():
+    p=Period(start='00:00:00',end='24:00:00',electricity='1',service='0.3')
+    assert p.end == time() and p.end_of_day
+    assert not validate_coverage([p])
+    assert Period.model_validate_json(p.model_dump_json()) == p
+
+def test_balanced_gap_and_overlap_is_not_full_day():
+    assert validate_coverage([period(0,12),period(11,23)])
+
+@pytest.mark.parametrize('start,end,at',[
+    ('2027-01-01','2026-12-31','2027-01-01T00:00:00'),
+    ('2027-01-01',None,'2027-01-01T10:00:00'),
+    ('2027-01-01','9999-12-31','2027-01-01T00:00:00'),
+])
+def test_invalid_date_range_or_nonmidnight_rejects(start,end,at):
+    with pytest.raises(ValidationError):
+        Draft(station_id='S',start_date=start,end_date=end,effective_from=at,
+              free_minutes=0,minimum_amount='0',reason='日期检查',periods=[period(0,12)])
+
+def test_same_day_range_is_valid():
+    d=Draft(station_id='S',start_date='2027-01-01',end_date='2027-01-01',effective_from='2027-01-01T00:00:00',
+            free_minutes=0,minimum_amount='0',reason='单日价格',periods=[period(0,12)])
+    assert d.start_date == d.end_date

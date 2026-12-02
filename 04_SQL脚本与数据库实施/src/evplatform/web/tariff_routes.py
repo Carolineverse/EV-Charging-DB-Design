@@ -1,11 +1,11 @@
 """Shared public tariff drafts and read-only preview. Never publishes or mutates rates."""
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 import os
 import json
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 from evplatform.web.dependencies import get_session, require_permission
 from evplatform.services import log_operation
@@ -19,6 +19,20 @@ class Period(BaseModel):
     end: time
     electricity: Decimal = Field(ge=0, max_digits=10, decimal_places=4)
     service: Decimal = Field(ge=0, max_digits=10, decimal_places=4)
+    end_of_day: bool = False
+
+    @model_validator(mode='before')
+    @classmethod
+    def midnight_label(cls, value):
+        if isinstance(value,dict) and value.get('end') in ('24:00','24:00:00'):
+            return {**value,'end':'00:00:00','end_of_day':True}
+        return value
+
+    @model_validator(mode='after')
+    def midnight_valid(self):
+        if self.end_of_day and self.end != time():
+            raise ValueError('24:00仅表示当天结束')
+        return self
 
     @field_validator('start', 'end')
     @classmethod
@@ -31,10 +45,23 @@ class Period(BaseModel):
 class Draft(BaseModel):
     station_id: str = Field(min_length=1, max_length=20)
     effective_from: datetime
+    start_date: date | None = None
+    end_date: date | None = None
     free_minutes: int = Field(ge=0, le=1440)
     minimum_amount: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     reason: str = Field(min_length=1, max_length=1000)
     periods: list[Period] = Field(min_length=1, max_length=48)
+
+    @model_validator(mode='after')
+    def calendar_dates(self):
+        if self.start_date is not None:
+            if self.effective_from != datetime.combine(self.start_date,time()):
+                raise ValueError('起始日期必须对应当天00:00')
+            if self.end_date is not None and (self.end_date < self.start_date or self.end_date == date.max):
+                raise ValueError('结束日期不得早于开始日期，且须能计算次日边界')
+        elif self.end_date is not None:
+            raise ValueError('请选择开始日期')
+        return self
 
     @field_validator('effective_from')
     @classmethod
@@ -56,9 +83,9 @@ def validate_coverage(periods):
         return t.hour * 3600 + t.minute * 60 + t.second
     events = {0: 0, 86400: 0}
     for period in periods:
-        a, b = second(period.start), second(period.end)
+        a, b = second(period.start), 86400 if period.end_of_day else second(period.end)
         if a == b:
-            return ['开始和结束不能相同；全天价格请拆为两个时段']
+            return ['开始和结束不能相同；全天价格请选择00:00至24:00']
         intervals = [(a, b)] if a < b else [(a, 86400), (0, b)]
         for left, right in intervals:
             events[left] = events.get(left, 0) + 1
@@ -104,7 +131,8 @@ def list_drafts(page:int=Query(1,ge=1), size:int=Query(20,ge=1,le=100),
     require_storage(session)
     total=session.execute(text('SELECT COUNT(*) FROM dbo.PublicTariffDraft')).scalar_one()
     rows=session.execute(text("""SELECT d.draft_id,s.station_name,d.updated_at,a.username updated_by,
-        JSON_VALUE(d.draft_payload,'$.effective_from') effective_from
+        JSON_VALUE(d.draft_payload,'$.effective_from') effective_from,
+        JSON_VALUE(d.draft_payload,'$.start_date') start_date,JSON_VALUE(d.draft_payload,'$.end_date') end_date
         FROM dbo.PublicTariffDraft d JOIN dbo.ChargingStation s ON s.station_id=d.station_id
         JOIN dbo.SysAccount a ON a.account_id=d.updated_by
         ORDER BY d.updated_at DESC,d.draft_id OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY"""),
@@ -123,6 +151,10 @@ def get_draft(draft_id:UUID, account=Depends(ACCESS), session=Depends(get_sessio
 @router.post('/admin/tariffs/drafts/{draft_id}')
 def save_draft(draft_id:UUID, body:SaveDraftRequest, account=Depends(ACCESS), session=Depends(get_session)):
     require_storage(session)
+    if body.draft.start_date is None:
+        raise HTTPException(422,'旧草稿请重新选择适用日期，不自动转换原生效时刻')
+    coverage=validate_coverage(body.draft.periods)
+    if coverage: raise HTTPException(422,coverage[0])
     station=session.execute(text('SELECT station_id FROM dbo.ChargingStation WHERE station_id=:id'),{'id':body.draft.station_id}).first()
     if station is None: raise HTTPException(404,'场站不存在')
     payload=body.draft.model_dump_json()
@@ -157,6 +189,8 @@ def preview(body: Draft, account=Depends(ACCESS), session=Depends(get_session)):
     if station is None:
         raise HTTPException(404, '场站不存在')
     errors = validate_coverage(body.periods)
+    if body.start_date is None:
+        errors.append('旧草稿请重新选择适用日期，不自动转换原生效时刻')
     if body.effective_from <= now:
         errors.append('生效时间须晚于服务器当前时间')
     if station != 'OPERATING':
@@ -166,13 +200,16 @@ def preview(body: Draft, account=Depends(ACCESS), session=Depends(get_session)):
         WHERE station_id=:id AND enterprise_id IS NULL AND status='ACTIVE'
         AND (effective_to IS NULL OR effective_to>:at) ORDER BY effective_from"""), {'id': body.station_id, 'at': body.effective_from}).mappings().all()
     replacing = [dict(v) for v in versions if v['effective_from'] < body.effective_from and (v['effective_to'] is None or v['effective_to'] > body.effective_from)]
-    future = [dict(v) for v in versions if v['effective_from'] >= body.effective_from]
+    window_end = datetime.combine(body.end_date+timedelta(days=1),time()) if body.end_date else None
+    future = [dict(v) for v in versions if v['effective_from'] >= body.effective_from and (window_end is None or v['effective_from'] < window_end)]
     if len(replacing) > 1:
         errors.append('已有公共版本重叠，须先人工核实')
     if future:
         errors.append('已有同时或更晚生效的版本，不能直接覆盖其发布计划')
+    if window_end and len([v for v in versions if v['effective_from']==window_end and (v['effective_to'] is None or v['effective_to']>window_end)]) != 1:
+        errors.append('结束日期之后尚无唯一接续价格计划；可保存草稿，发布前须补齐')
     charging = session.execute(text("SELECT COUNT(*) FROM dbo.ChargingOrder WHERE opening_station_id=:id AND status='CHARGING'"), {'id':body.station_id}).scalar_one()
-    return {'server_time':now, 'errors':errors, 'validation_passed':not errors,
+    return {'server_time':now, 'effective_to':window_end, 'errors':errors, 'validation_passed':not errors,
             'replacing_versions':replacing, 'scheduled_versions':future, 'currently_charging_orders':charging,
             'publication_enabled':False,
             'notice':'此处仅预览，不保存或发布。生效后的新订单及仍在充电订单的后续费用段使用新单价；免费时长和起步金额沿用各订单启动规则。当前充电数量为查询快照，不能预测届时实际数量。'}

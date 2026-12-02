@@ -1,6 +1,7 @@
 """Shared-draft API acceptance. All writes (including optional trial DDL) roll back."""
 import argparse
 import os
+import json
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -39,8 +40,8 @@ def verify(trial=False):
                     token,_=app.state.token_service.create(ids[name]);return {'Authorization':'Bearer '+token}
                 admin=headers('demo_admin_r01')
                 draft_id=str(uuid4())
-                body={'station_id':'QH_SIM_ST','effective_from':(now+timedelta(days=2)).isoformat(timespec='seconds'),
-                      'free_minutes':0,'minimum_amount':'0.00','reason':'共享草稿回滚验收',
+                body={'station_id':'QH_SIM_ST','effective_from':(now+timedelta(days=2)).strftime('%Y-%m-%dT00:00:00'),
+                      'start_date':(now+timedelta(days=2)).date().isoformat(),'end_date':None,'free_minutes':0,'minimum_amount':'0.00','reason':'共享草稿回滚验收',
                       'periods':[{'start':'00:00:00','end':'12:00:00','electricity':'0.85','service':'0.30'},
                                  {'start':'12:00:00','end':'00:00:00','electricity':'1.20','service':'0.30'}]}
                 url=f'/api/admin/tariffs/drafts/{draft_id}'
@@ -79,6 +80,29 @@ def verify(trial=False):
                     else:
                         raise AssertionError('Expected audit failure')
                 assert client.get('/api/admin/tariffs/drafts/'+failed_id,headers=admin).status_code==404
+                # Single-day inclusive end -> next-day exclusive boundary, with 24:00 normalized.
+                body['end_date']=body['start_date']
+                body['periods']=[{'start':'00:00:00','end':'24:00:00','electricity':'0.85','service':'0.30'}]
+                day_preview=client.post('/api/admin/tariffs/preview',headers=admin,json=body)
+                assert day_preview.status_code==200,day_preview.text
+                assert day_preview.json()['effective_to']==(now+timedelta(days=3)).strftime('%Y-%m-%dT00:00:00')
+                assert any('接续' in item for item in day_preview.json()['errors'])
+                # Legacy timestamps are returned verbatim, never silently rounded or rewritten.
+                legacy={**body,'effective_from':body['effective_from'][:10]+'T12:34:00'}
+                legacy.pop('start_date');legacy.pop('end_date')
+                c.execute(text('UPDATE dbo.PublicTariffDraft SET draft_payload=:payload WHERE draft_id=:id'),
+                          {'payload':json.dumps(legacy),'id':draft_id})
+                old=client.get(url,headers=admin).json()
+                assert old['draft']['effective_from'].endswith('T12:34:00')
+                assert client.post(url,headers=admin,json={'draft':legacy,'revision':old['revision']}).status_code==422
+                fixed=client.post(url,headers=admin,json={'draft':body,'revision':old['revision']})
+                assert fixed.status_code==200,fixed.text
+                assert fixed.json()['draft']['periods'][0]['end']=='00:00:00'
+                assert fixed.json()['draft']['periods'][0]['end_of_day'] is True
+                body['periods']=[{'start':'00:00:00','end':'12:00:00','electricity':'1','service':'0'},
+                                 {'start':'11:00:00','end':'23:00:00','electricity':'1','service':'0'}]
+                assert client.post(url,headers=admin,json={'draft':body,'revision':fixed.json()['revision']}).status_code==422
+                print('PASS inclusive single day / exclusive next midnight, missing continuation, legacy timestamp preservation, explicit date revision, 24:00 storage, balanced gap/overlap rejection')
                 os.environ['EV_TARIFF_DRAFTS_ENABLED']='0'
                 assert client.post(url,headers=admin,json={'draft':body}).status_code==503
                 assert not client.get('/api/admin/tariffs/options',headers=admin).json()['draft_storage_enabled']
