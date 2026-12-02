@@ -211,6 +211,7 @@ async function showOrder(id: string) {
 
 <template>
   <section class="panel">
+    <div v-if="kind==='settlements' && auth.hasPermission('SETTLEMENT_GENERATE')" class="filter-bar"><el-button type="primary" @click="router.push('/service/settlement-preview')">结算生成预览</el-button></div>
     <form v-if="kind === 'cards' && auth.hasPermission('ENTERPRISE_CARD_MANAGE')" class="filter-bar" @submit.prevent="createCard">
       <el-input v-model="cardNumber" placeholder="输入新企业卡号" maxlength="40" class="keyword-input" />
       <el-button type="primary" native-type="submit" :loading="saving">开通企业卡</el-button>
