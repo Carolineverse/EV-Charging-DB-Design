@@ -57,7 +57,10 @@ async function submit(){
  try{
   prompting.value=true;emit('busy',true)
   await ElMessageBox.confirm(props.mode==='request'?'仅保存整张红冲申请，票据净额暂不变化。':props.mode==='decision'&&!approving.value?'驳回该申请，保留原记录，金额不变。':`登记后待补票余额为 ¥${projected.value}，原结算金额不变。`,action.value,{confirmButtonText:'确认提交',cancelButtonText:'返回核对',type:'warning'})
- }catch{return}finally{prompting.value=false;if(!busy.value)emit('busy',false)}
+ }catch(reason){
+  if(reason!=='cancel'&&reason!=='close')error.value=reason instanceof Error?reason.message:'确认窗口未能打开，请返回核对后重试'
+  return
+ }finally{prompting.value=false;if(!busy.value)emit('busy',false)}
  if(disposed)return
  busy.value=true;emit('busy',true)
  try{
