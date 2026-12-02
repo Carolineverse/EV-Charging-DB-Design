@@ -60,6 +60,8 @@ def verify(trial=False):
                 assert info.json()['state']=='PENDING' and info.json()['can_review']
                 assert info.json()['snapshot']['publication_warnings']
                 assert not client.get(url,headers=author).json()['can_review']
+                preflight=client.get(url+'/publication-check',headers=reviewer)
+                assert preflight.status_code==200 and not preflight.json()['conditions_met'] and not preflight.json()['publication_enabled']
                 decision={'decision':'APPROVED','opinion':'价格方案合理，接续条件在正式发布前仍须核验'}
                 assert client.post(url+'/decision',headers=author,json=decision).status_code==403
                 assert client.post(url+'/decision',headers=reviewer,json={'decision':'APPROVED','opinion':'  '}).status_code==422
@@ -71,6 +73,9 @@ def verify(trial=False):
                 approved=client.post(url+'/decision',headers=reviewer,json=decision)
                 assert approved.status_code==200 and approved.json()['state']=='APPROVED' and not approved.json()['publication_enabled'],approved.text
                 assert client.post(url+'/decision',headers=reviewer,json=decision).json()['is_idempotent']
+                preflight=client.get(url+'/publication-check',headers=reviewer).json()
+                assert preflight['checks'][0]['passed'] and not preflight['conditions_met']
+                assert any('接续' in issue for issue in preflight['issues'])
                 assert client.post(url+'/decision',headers=reviewer,json={'decision':'REJECTED','opinion':'不能覆盖旧结论'}).status_code==409
                 body['reason']='修改草稿，原结论失效'
                 original=client.get('/api/admin/tariffs/drafts/'+id,headers=author).json()
@@ -94,6 +99,7 @@ def verify(trial=False):
                 assert listing.status_code==200 and listing.json()['total']>=3,listing.text
                 for name in ('demo_engineer_r02','demo_settlement_r03','B_DEMO_USER01','B_DEMO_ENT01'):
                     assert client.get(url,headers=h(name)).status_code==403
+                    assert client.get(url+'/publication-check',headers=h(name)).status_code==403
                     assert client.get('/api/admin/price-reviews',headers=h(name)).status_code==403
                     assert client.post(url+'/decision',headers=h(name),json=decision).status_code==403
                     assert client.post('/api/admin/tariffs/drafts/'+id+'/submit-review',headers=h(name),json=payload).status_code==403

@@ -119,7 +119,7 @@ def detail(request_id:UUID,account=Depends(REVIEW),session=Depends(get_session))
     return {'request_id':str(request_id),'snapshot':json.loads(row['comparison_payload']),'state':current_state(session,row),
         'submitted_by':row['submitted_by_name'],'submitted_at':row['submitted_at'],'opinion':row['opinion'],
         'decision':row['decision'],'reviewed_by':row['reviewed_by_name'],'reviewed_at':row['reviewed_at'],
-        'can_review':row['submitted_by']!=account.account_id,'publication_enabled':False}
+        'can_review':row['submitted_by']!=account.account_id,'publication_check_enabled':True,'publication_enabled':False}
 
 
 class Decision(BaseModel):
@@ -130,6 +130,22 @@ class Decision(BaseModel):
     def meaningful(cls,value):
         if not value.strip():raise ValueError('请填写审核意见')
         return value.strip()
+
+
+@router.get('/admin/price-reviews/{request_id}/publication-check')
+def publication_check(request_id:UUID,account=Depends(REVIEW),session=Depends(get_session)):
+    require_ready(session)
+    row=request_row(session,request_id)
+    session.execute(text('SELECT draft_id FROM dbo.PublicTariffDraft WITH (HOLDLOCK) WHERE draft_id=:id'),{'id':str(row['draft_id'])}).one()
+    state=current_state(session,row)
+    current=comparison(row['draft_id'],account,session)
+    checks=[{'label':'审核已通过且仍有效','passed':state=='APPROVED'},
+            {'label':'草稿与审核版本一致','passed':current['revision']==bytes(row['draft_revision']).hex().upper()},
+            {'label':'相关原价计划未变化','passed':current['baseline_hash']==row['baseline_hash']},
+            {'label':'日期、时段及价格计划检查通过','passed':not current['errors']}]
+    return {'checks':checks,'issues':current['errors'],'conditions_met':all(c['passed'] for c in checks),
+            'checked_at':current['checked_at'],'publication_enabled':False,
+            'notice':'检查仅反映当前状态。正式发布尚未开放，不会改价；发布时仍须在同一事务中重新核验。'}
 
 
 @router.post('/admin/price-reviews/{request_id}/decision')
