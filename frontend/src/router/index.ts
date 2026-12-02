@@ -26,6 +26,7 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'settlement-assignments',component:()=>import('../views/SettlementAssignmentView.vue'),meta:{title:'结算生成分派',parentPage:'service-assignments'}},
         {path:'settlement-preview',component:()=>import('../views/SettlementPreviewView.vue'),meta:{title:'结算生成预览',parentPage:'settlements'}},
         {path:'settlements/:id(\\d+)',component:()=>import('../views/SettlementDetailView.vue'),meta:{title:'结算核对',parentPage:'settlements'}},
         { path:'price-reviews/:id/publication', component:()=>import('../views/PricePublicationView.vue'), meta:{title:'发布前核对',parentPage:'price-reviews'} },

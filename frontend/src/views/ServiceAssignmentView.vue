@@ -23,6 +23,7 @@ onMounted(()=>refresh())
 </script>
 <template>
  <div v-loading="busy" class="service-page">
+  <el-button type="primary" @click="$router.push('/admin/settlement-assignments')">结算生成分派</el-button>
   <div class="panel-heading"><div><p class="eyebrow">SERVICE OPERATIONS</p><h1>业务事项分派</h1><p class="muted">将每笔订单的异常处理与余额退款分别交给指定客服。</p></div><el-button :disabled="busy" @click="refresh(data.page)">刷新</el-button></div>
   <el-alert v-if="error" :title="error" type="error" :closable="false"/><el-alert v-if="success" :title="success" type="success" :closable="false"/>
   <section class="panel section"><h2>新增分派</h2><form class="assignment-form" @submit.prevent="submit">

@@ -1,6 +1,8 @@
 """Assigned station/month generation preview. No settlement writes."""
 from datetime import date,datetime
 from decimal import Decimal
+import hashlib
+import os
 from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException,Query
 from sqlalchemy import text
@@ -21,6 +23,23 @@ REASONS={
  'ENTERPRISE_REFUND_CHECK_REQUIRED':'需要核验企业退款','INELIGIBLE':'当前不满足结算条件',
  'REVIEW_REQUIRED':'需要人工复核',
 }
+
+def generation_enabled(session):
+    return os.getenv('EV_SETTLEMENT_GENERATION_ENABLED')=='1' and session.execute(text('SELECT DB_NAME()')).scalar_one()=='EV_WEB_TEST'
+
+def fingerprint(session,params,rates,assignment,existing):
+    from evplatform.web.tariff_review_routes import encoded
+    digest=hashlib.sha256(encoded({'rates':[dict(r) for r in rates],'assignment':assignment,
+        'existing':dict(existing) if existing else None}).encode())
+    # View hint propagates to source tables and holds evidence until this transaction ends.
+    rows=session.execute(text('''SELECT v.*,CASE WHEN EXISTS(SELECT 1 FROM dbo.SettlementDetail d WITH(HOLDLOCK)
+        WHERE d.order_id=v.order_id) THEN 1 ELSE 0 END already_included
+        FROM dbo.v_OrderSettlementSource v WITH(HOLDLOCK)
+        WHERE v.station_id=:station AND v.ended_at>=:start AND v.ended_at<:end ORDER BY v.order_id'''),params).mappings()
+    for row in rows:
+        value=dict(row);value.pop('eligibility_checked_at',None)
+        digest.update(encoded(value).encode());digest.update(b'\n')
+    return digest.hexdigest()
 
 
 def month_bounds(month):
@@ -49,15 +68,16 @@ def preview(station_id:str=Query(min_length=1,max_length=20),period_month:str=Qu
     start,end=month_bounds(period_month)
     now=session.execute(text('SELECT SYSDATETIME()')).scalar_one()
     params={'actor':account.account_id,'now':now,'station':station_id,'month':period_month,'start':start,'end':end}
-    allowed=session.execute(text(f'''SELECT TOP(1) a.case_assignment_id FROM dbo.ServiceCaseAssignment a WITH(HOLDLOCK)
-        WHERE {ASSIGNED} AND a.case_id=:station+'|'+:month'''),params).first()
+    allowed=session.execute(text(f'''SELECT TOP(1) a.case_assignment_id,a.effective_from,a.effective_to
+        FROM dbo.ServiceCaseAssignment a WITH(HOLDLOCK)
+        WHERE {ASSIGNED} AND a.case_id=:station+'|'+:month ORDER BY a.case_assignment_id'''),params).mappings().first()
     if allowed is None:raise HTTPException(404,'该场站账期未分派给你，或分派已失效')
     station=session.execute(text('SELECT station_name,operator_id FROM dbo.ChargingStation WHERE station_id=:station'),params).mappings().one_or_none()
     if station is None:raise HTTPException(404,'场站不存在')
     existing=session.execute(text('SELECT settlement_id,assigned_account_id FROM dbo.SettlementStatement WHERE station_id=:station AND period_month=:month'),params).mappings().one_or_none()
     rates=session.execute(text('''SELECT rate_id,station_id,operator_id,platform_rate FROM dbo.OperatorSettlementRate
        WHERE status='ACTIVE' AND effective_from<=:start AND (effective_to IS NULL OR effective_to>:start)
-       AND (station_id=:station OR (station_id IS NULL AND operator_id=:operator))'''),{**params,'operator':station['operator_id']}).mappings().all()
+       AND (station_id=:station OR (station_id IS NULL AND operator_id=:operator)) ORDER BY rate_id'''),{**params,'operator':station['operator_id']}).mappings().all()
     local=[r for r in rates if r['station_id']==station_id]
     default=[r for r in rates if r['station_id'] is None]
     blockers=[]
@@ -101,6 +121,7 @@ def preview(station_id:str=Query(min_length=1,max_length=20),period_month:str=Qu
       'platform_rate':str(rate) if rate is not None else None,'gross_amount':str(gross) if gross is not None else None,
       'platform_fee':str(fee) if fee is not None else None,
       'estimated_payable':str(gross-fee) if gross is not None and fee is not None else None,
-      'blockers':blockers,'generation_enabled':False,
+      'blockers':blockers,'generation_enabled':generation_enabled(session),
+      'preview_hash':fingerprint(session,params,rates,dict(allowed),existing),
       'existing_settlement_id':str(existing['settlement_id']) if existing and existing['assigned_account_id']==account.account_id else None,
       'items':items,'total':total,'page':page,'size':size}
