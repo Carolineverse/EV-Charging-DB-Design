@@ -42,11 +42,13 @@ def locate(session, refund_id, account):
     return row
 
 
-def context(session, refund_id, account, write=False):
-    key = locate(session, refund_id, account)
+def context(session, refund_id, account, write=False, *, _authorized_origin=None):
+    # Internal reuse only: carryover callers first authorize the original bill
+    # or the specific refund review case. No HTTP input can set this argument.
+    key = locate(session, refund_id, account) if _authorized_origin is None else _authorized_origin
     if write:
         session.execute(text('EXEC dbo.usp_LockSettlementRefundOrder :id'), {'id':key['order_id']})
-    summary = header(session, key['settlement_id'], account, write)
+    summary = header(session, key['settlement_id'], account, write) if _authorized_origin is None else _authorized_origin
     args = {'oid':key['order_id'],'sid':key['settlement_id']}
     hint = 'UPDLOCK,HOLDLOCK' if write else 'HOLDLOCK'
     order = session.execute(text(f'''SELECT o.order_id,o.status,o.paid_amount,o.refund_amount,o.energy_kwh,
