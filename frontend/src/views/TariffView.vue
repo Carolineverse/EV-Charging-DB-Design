@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ElConfigProvider, ElForm, ElFormItem, ElDatePicker, ElTimePicker, ElInputNumber, ElOption } from 'element-plus'
+import { ElTooltip, ElConfigProvider, ElForm, ElFormItem, ElDatePicker, ElTimePicker, ElInputNumber, ElOption } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { request } from '../api'
 const stations = ref<{station_id:string;station_name:string;status:string}[]>([])
@@ -8,7 +8,7 @@ const serverTime = ref('')
 const error = ref('')
 const busy = ref(false)
 const step = ref(1)
-const stepNames = ['选择场站与日期', '设置每天的价格', '检查价格方案']
+const stepNames = ['适用场站', '分时价格', '核对方案']
 const result = ref<{errors:string[];validation_passed:boolean;notice:string;currently_charging_orders:number;replacing_versions:Record<string,unknown>[];scheduled_versions:Record<string,unknown>[]} | null>(null)
 const draft = reactive({station_id:'',effective_from:'',free_minutes:0,minimum_amount:'0.00',reason:'',periods:[
   {start:'00:00:00',end:'12:00:00',electricity:'',service:''},
@@ -42,47 +42,51 @@ async function preview() {
 <template>
   <el-config-provider :locale="zhCn">
   <div class="tariff-page">
-    <header class="plan-header"><div><p class="eyebrow">场站运营 / 计费规则</p><h1>制定充电价格方案</h1><p>为一个场站设置每天各时段的收费，再检查这份方案是否可用。</p></div><span class="plan-badge">未保存的试算方案</span></header>
-    <div class="plan-status"><strong>当前价格不会改变</strong><span>这里仅用于编辑和检查方案，尚未开放保存、审核及发布。刷新或离开页面会清空填写内容。</span></div>
+    <header class="plan-header"><div><h1>设置充电价格</h1><p class="plan-draft-note">临时方案，离开后不保留</p></div><span class="plan-badge">未发布</span></header>
+
     <nav class="plan-steps" aria-label="价格方案步骤"><div v-for="(name,index) in stepNames" :key="name" :class="{active:step===index+1,done:step>index+1}" :aria-current="step===index+1?'step':undefined"><b>{{index+1}}</b><span>{{name}}</span></div></nav>
     <el-alert v-if="error" :title="error" type="error" :closable="false"/>
     <div class="plan-layout">
     <section class="panel plan-editor">
       <el-form label-position="top" :disabled="busy">
       <div v-if="step===1">
-        <h2>这份价格用于哪里、从什么时候开始？</h2><p class="plan-intro">仅配置向普通车主开放的公共价格；企业协议价格另行办理。</p>
-        <el-form-item label="选择充电站"><el-select v-model="draft.station_id" filterable placeholder="搜索并选择营业中的场站"><el-option v-for="s in stations" :key="s.station_id" :value="s.station_id" :label="`${s.station_name} · ${s.station_id}`" :disabled="s.status!=='OPERATING'"/></el-select></el-form-item>
-        <el-form-item label="计划开始使用新价格的时间"><el-date-picker v-model="draft.effective_from" type="datetime" :editable="false" value-format="YYYY-MM-DDTHH:mm:ss" format="YYYY-MM-DD HH:mm:ss" placeholder="选择未来的日期和时间"/><span class="tariff-hint">这是计划时间，完成检查也不会自动生效。服务器当前时间：{{serverTime.replace('T',' ').split('.')[0]}}</span></el-form-item>
+        <h2>适用场站</h2>
+        <el-form-item label="场站"><el-select v-model="draft.station_id" filterable placeholder="搜索并选择营业中的场站"><el-option v-for="s in stations" :key="s.station_id" :value="s.station_id" :label="`${s.station_name} · ${s.station_id}`" :disabled="s.status!=='OPERATING'"/></el-select></el-form-item>
+        <el-form-item label="计划生效时间"><template #label>计划生效时间 <el-tooltip :content="`仅检查未来价格计划，不会自动发布。服务器时间：${serverTime.replace('T',' ').split('.')[0]}`" trigger="click"><button type="button" class="field-help" aria-label="查看生效时间说明">?</button></el-tooltip></template><el-date-picker v-model="draft.effective_from" type="datetime" :editable="false" value-format="YYYY-MM-DDTHH:mm:ss" format="YYYY-MM-DD HH:mm:ss" placeholder="选择未来的日期和时间"/></el-form-item>
       </div>
       <div v-if="step===2">
-        <h2>车主在一天中分别按多少钱充电？</h2><p class="plan-intro">每度合计 = 电费单价 + 服务费单价。以下时段每天重复，合起来须覆盖00:00至次日00:00。</p>
+        <h2>分时价格</h2><p class="plan-intro">每天重复，时段需覆盖全天且不能重叠。</p>
         <article v-for="(period,index) in draft.periods" :key="index" class="price-period">
-          <header><strong><span class="period-dot"/>时段 {{index+1}}</strong><el-button link :disabled="draft.periods.length<=1" @click="draft.periods.splice(index,1)">删除此时段</el-button></header>
+          <header><strong><span class="period-dot"/>时段 {{index+1}}</strong><el-button link :disabled="draft.periods.length<=1" @click="draft.periods.splice(index,1)">删除</el-button></header>
           <div class="tariff-fields period-times">
-            <el-form-item label="从"><el-time-picker v-model="period.start" :editable="false" :clearable="false" value-format="HH:mm:ss" format="HH:mm:ss" placeholder="选择开始时间" :aria-label="`第${index+1}段开始时间`"/></el-form-item>
-            <el-form-item label="到"><el-time-picker v-model="period.end" :editable="false" :clearable="false" value-format="HH:mm:ss" format="HH:mm:ss" placeholder="选择结束时间" :aria-label="`第${index+1}段结束时间`"/></el-form-item>
+            <el-form-item label="开始时间"><el-time-picker v-model="period.start" :editable="false" :clearable="false" value-format="HH:mm:ss" format="HH:mm:ss" placeholder="选择开始时间" :aria-label="`第${index+1}段开始时间`"/></el-form-item>
+            <el-form-item label="结束时间"><el-time-picker v-model="period.end" :editable="false" :clearable="false" value-format="HH:mm:ss" format="HH:mm:ss" placeholder="选择结束时间" :aria-label="`第${index+1}段结束时间`"/></el-form-item>
           </div>
           <span v-if="period.start && period.end && period.end<period.start" class="overnight-note">结束时间为次日 {{period.end.slice(0,5)}}</span>
-          <div class="price-equation"><el-form-item label="电费 / 元每度"><el-input v-model="period.electricity" placeholder="例如 0.85" :aria-label="`第${index+1}段电费`"/></el-form-item><span>＋</span><el-form-item label="服务费 / 元每度"><el-input v-model="period.service" placeholder="例如 0.30" :aria-label="`第${index+1}段服务费`"/></el-form-item><span>＝</span><div class="price-total"><small>车主每度合计</small><strong>{{totalPrice(period.electricity,period.service)}}</strong></div></div>
+          <div class="price-equation"><el-form-item label="电费 / 元每度"><el-input v-model="period.electricity" placeholder="例如 0.85" :aria-label="`第${index+1}段电费`"/></el-form-item><span>＋</span><el-form-item label="服务费 / 元每度"><el-input v-model="period.service" placeholder="例如 0.30" :aria-label="`第${index+1}段服务费`"/></el-form-item><span>＝</span><div class="price-total"><small>合计</small><strong>{{totalPrice(period.electricity,period.service)}}</strong></div></div>
         </article>
-        <el-button plain :disabled="draft.periods.length>=48" @click="draft.periods.push({start:'',end:'',electricity:'',service:''})">＋ 增加一个价格时段</el-button>
-        <details class="optional-fees"><summary>优惠与最低收费（可选，默认均不设置）</summary><div class="tariff-fields">
-          <el-form-item label="前多少分钟免服务费"><el-input-number v-model="draft.free_minutes" :min="0" :max="1440" :precision="0"/><span class="tariff-hint">0表示不免。只免服务费，电费仍按实际电量收取。</span></el-form-item>
-          <el-form-item label="每笔订单最低收费 / 元"><el-input v-model="draft.minimum_amount"/><span class="tariff-hint">0表示不设最低收费。有电量才适用；不足时补差，并非另外加收。</span></el-form-item>
+        <el-button plain :disabled="draft.periods.length>=48" @click="draft.periods.push({start:'',end:'',electricity:'',service:''})">＋ 添加时段</el-button>
+        <details class="optional-fees"><summary>其他收费设置</summary><div class="tariff-fields">
+          <el-form-item label="免费服务时长 / 分钟"><template #label>免费服务时长 / 分钟 <el-tooltip content="0表示不免。仅免服务费，电费仍按实际电量收取。" trigger="click"><button type="button" class="field-help" aria-label="查看免费服务时长说明">?</button></el-tooltip></template><el-input-number v-model="draft.free_minutes" :min="0" :max="1440" :precision="0"/></el-form-item>
+          <el-form-item label="最低收费 / 元"><template #label>最低收费 / 元 <el-tooltip content="0表示不设最低收费。有电量才适用，不足时补差，并非另外加收。" trigger="click"><button type="button" class="field-help" aria-label="查看最低收费说明">?</button></el-tooltip></template><el-input v-model="draft.minimum_amount"/></el-form-item>
         </div></details>
       </div>
       <div v-if="step===3">
-        <h2>最后核对这份方案</h2><p class="plan-intro">确认时间和金额后，填写调整原因，再检查是否与现有价格计划冲突。</p>
-        <div class="review-facts"><p><span>适用场站</span><strong>{{stationName}}</strong></p><p><span>计划开始时间</span><strong>{{draft.effective_from.replace('T',' ')}}</strong></p><p><span>免费服务时长 / 最低收费</span><strong>{{draft.free_minutes}} 分钟 / {{draft.minimum_amount}} 元</strong></p></div>
+        <h2>核对方案</h2>
+        <div class="review-facts"><p><span>适用场站</span><strong>{{stationName}}</strong></p><p><span>计划生效时间</span><strong>{{draft.effective_from.replace('T',' ')}}</strong></p><p><span>免费服务时长 / 最低收费</span><strong>{{draft.free_minutes}} 分钟 / {{draft.minimum_amount}} 元</strong></p></div>
         <div v-for="(period,index) in draft.periods" :key="index" class="review-period"><span>{{period.start.slice(0,5)}} — {{period.end.slice(0,5)}}{{period.end<period.start?'（次日）':''}}</span><strong>{{totalPrice(period.electricity,period.service)}}</strong></div>
-        <el-form-item label="为什么要调整价格？"><el-input v-model="draft.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit placeholder="例如：电力采购成本调整，需要更新场站分时收费。"/></el-form-item>
-        <el-button type="primary" :loading="busy" @click="preview">检查方案与影响</el-button>
-        <section v-if="result" class="plan-result" aria-live="polite"><h3>{{result.validation_passed?'方案检查通过，价格尚未生效':'方案存在问题，请修改后重新检查'}}</h3><el-alert v-for="message in result.errors" :key="message" :title="message" type="warning" :closable="false"/><p>{{result.notice}}</p><p>当前正在充电：{{result.currently_charging_orders}} 笔。此数量仅反映本次查询。</p><p>需要衔接的旧价格版本：{{result.replacing_versions.length}} 个；已有后续计划：{{result.scheduled_versions.length}} 个。</p><p v-for="v in result.replacing_versions" :key="String(v.rule_version_id)">旧版本 {{v.rule_version_id}}：{{String(v.effective_from).replace('T',' ')}} 起。本次未修改其有效期。</p><p v-for="v in result.scheduled_versions" :key="String(v.rule_version_id)">已有计划 {{v.rule_version_id}}：{{String(v.effective_from).replace('T',' ')}} 开始。</p></section>
+        <el-form-item label="调整原因"><el-input v-model="draft.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit placeholder="填写本次调价原因"/></el-form-item>
+        <el-button type="primary" :loading="busy" @click="preview">检查方案</el-button>
+        <section v-if="result" class="plan-result" aria-live="polite">
+          <h3>{{result.validation_passed?'✓ 检查通过 · 尚未发布':'请处理以下问题'}}</h3>
+          <el-alert v-for="message in result.errors" :key="message" :title="message" type="warning" :closable="false"/>
+          <details class="result-details"><summary>查看详情</summary><p>新价格生效后，新订单及在充订单的后续费用段使用新单价；免费时长和最低收费沿用启动规则。</p><p>当前充电：{{result.currently_charging_orders}} 笔（本次查询快照）</p><p>需衔接旧版本：{{result.replacing_versions.length}} 个；后续计划：{{result.scheduled_versions.length}} 个。</p><p v-for="v in result.replacing_versions" :key="String(v.rule_version_id)">旧版本 {{v.rule_version_id}}：{{String(v.effective_from).replace('T',' ')}} 起</p><p v-for="v in result.scheduled_versions" :key="String(v.rule_version_id)">已有计划 {{v.rule_version_id}}：{{String(v.effective_from).replace('T',' ')}} 起</p></details>
+        </section>
       </div>
-      <footer class="plan-actions"><el-button v-if="step>1" :disabled="busy" @click="step--;error=''">上一步</el-button><span v-else>第1步，共3步</span><el-button v-if="step<3" type="primary" @click="next">{{step===1?'下一步：设置每天的价格':'下一步：核对方案'}}</el-button><span v-else>检查通过后仍需另行保存、审核及发布。</span></footer>
+      <footer class="plan-actions"><el-button v-if="step>1" :disabled="busy" @click="step--;error=''">{{step===3?'返回修改':'上一步'}}</el-button><span v-else/><el-button v-if="step<3" type="primary" @click="next">下一步</el-button></footer>
       </el-form>
     </section>
-    <aside class="panel plan-help"><p class="eyebrow">填写提示</p><h3>{{step===1?'先确定适用范围':step===2?'按车主视角设置价格':'检查通过不等于调价成功'}}</h3><p>{{step===1?'一份方案对应一个场站，同一份日时段表每天重复使用。':step===2?'举例：电费0.85元/度、服务费0.30元/度，车主每充1度电的基础费用为1.15元。此例不代表本站价格。':'系统会检查全天时段是否完整、价格计划是否冲突。发现问题时，可返回前一步修改。'}}</p><hr/><strong>你正在编辑</strong><p>{{stationName}}</p><p>{{draft.effective_from ? draft.effective_from.replace('T',' ')+' 计划开始' : '尚未选择开始时间'}}</p><small>此页面只做试算；现有订单金额和已发布价格均不会改变。</small></aside>
+
     </div>
   </div>
   </el-config-provider>
@@ -125,4 +129,15 @@ async function preview() {
 .optional-fees { margin-top:26px; border-top:1px solid #dce5e9; padding-top:20px; }.optional-fees summary { cursor:pointer; color:#355a65; font-weight:600; margin-bottom:20px; }.optional-fees .tariff-fields { margin:0; border:0; }.plan-actions { display:flex; justify-content:space-between; gap:15px; align-items:center; border-top:1px solid #dce5e9; margin-top:30px; padding-top:22px; }.plan-actions span { font-size:12px; color:#526774; }.review-facts { background:#f3f7f8; padding:16px; border-radius:8px; margin-bottom:18px; }.review-facts p { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:14px; }.review-facts p:last-child { margin:0; }.review-facts span { color:#526774; }.review-period { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:16px 0; border-bottom:1px solid #dce5e9; }.review-period:last-of-type { margin-bottom:22px; }.plan-result { margin-top:24px; padding:18px; background:#f0f7f4; border-radius:10px; font-size:14px; line-height:1.8; }
 @media(max-width:1100px) { .plan-layout { grid-template-columns:1fr; }.plan-help { order:2; } }
 @media(max-width:650px) { .plan-header { flex-direction:column; }.plan-steps { gap:8px; padding:12px; font-size:12px; }.plan-steps>div { flex-direction:column; align-items:flex-start; }.price-equation { grid-template-columns:1fr; }.price-equation>span { display:none; }.price-total { margin-top:10px; } }
+
+/* Keep the action area focused; explanations are opt-in. */
+.tariff-page { max-width:1040px; margin:auto; gap:20px; }
+.plan-layout { display:block; }.plan-header { align-items:center; }.plan-header h1 { margin:0 0 8px; }
+.plan-header .plan-draft-note { color:#61727b; font-size:13px; }
+.plan-editor h2 { font-size:19px; margin-bottom:24px; }
+.plan-actions:has(>span:only-child) { display:none; }
+.field-help { display:inline-grid; place-items:center; width:18px; height:18px; margin-left:5px; border:1px solid #819da5; border-radius:50%; color:#476971; background:white; font-size:12px; cursor:pointer; }
+.field-help:focus-visible { outline:2px solid #147d70; outline-offset:3px; }
+.result-details { margin-top:12px; font-size:13px; }.result-details summary { cursor:pointer; color:#376b63; }.result-details p { margin:12px 0 0; }
+.plan-result h3 { margin:0; font-size:16px; }.plan-result .el-alert { margin-top:10px; }
 </style>
