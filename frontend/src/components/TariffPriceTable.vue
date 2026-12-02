@@ -6,6 +6,7 @@ defineProps<{value:Comparison}>()
   <el-alert v-if="value.baseline_issue" :title="value.baseline_issue" type="warning" :closable="false"/>
   <el-table v-else :data="value.rows">
     <el-table-column label="时段" min-width="160"><template #default="{row}">{{row.start.slice(0,5)}} — {{row.end.slice(0,5)}}</template></el-table-column>
+    <el-table-column label="时段类型" min-width="130"><template #default="{row}">{{row.old?.period_type??'未记录'}} → {{row.new.period_type??'待补齐'}}</template></el-table-column>
     <el-table-column label="原价 / 元每度" min-width="140"><template #default="{row}">{{row.old?.total??row.issue}}</template></el-table-column>
     <el-table-column label="新价 / 元每度" min-width="140"><template #default="{row}">{{row.new.total}}</template></el-table-column>
     <el-table-column label="每度差额" min-width="120"><template #default="{row}">{{row.delta===null?'无法计算':(Number(row.delta)>0?'+':'')+row.delta}}</template></el-table-column>

@@ -57,6 +57,7 @@ def current_state(session,row):
     draft=session.execute(text('SELECT draft_revision=revision,draft_payload FROM dbo.PublicTariffDraft WHERE draft_id=:id'),{'id':str(row['draft_id'])}).mappings().one_or_none()
     if draft is None or bytes(draft['draft_revision'])!=bytes(row['draft_revision']):return 'STALE'
     body=Draft.model_validate_json(row['draft_payload'])
+    if any(p.period_type is None for p in body.periods):return 'STALE'
     if body.effective_from<=session.execute(text('SELECT SYSDATETIME()')).scalar_one():return 'STALE'
     if baseline_hash(session,body)!=row['baseline_hash']:return 'STALE'
     return row['decision'] or 'PENDING'

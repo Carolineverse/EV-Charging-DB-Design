@@ -48,15 +48,15 @@ const items = ref<{draft_id:string;station_name:string;effective_from:string;sta
 const stepNames = ['适用场站', '分时价格', '核对方案']
 const result = ref<{errors:string[];validation_passed:boolean;notice:string;currently_charging_orders:number;replacing_versions:Record<string,unknown>[];scheduled_versions:Record<string,unknown>[]} | null>(null)
 const draft = reactive({station_id:'',effective_from:'',start_date:'',end_date:null as string|null,free_minutes:0,minimum_amount:'0.00',reason:'',periods:[
-  {start:'00:00:00',end:'12:00:00',electricity:'',service:''},
-  {start:'12:00:00',end:'24:00:00',electricity:'',service:''},
+  {start:'00:00:00',end:'12:00:00',electricity:'',service:'',period_type:''},
+  {start:'12:00:00',end:'24:00:00',electricity:'',service:'',period_type:''},
 ]})
 const legacyTime=ref('')
 const endTimes=Array.from({length:1441},(_,minute)=>({value:minute===1440?'24:00:00':`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}:00`,label:minute===1440?'24:00（当天结束）':`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`}))
 function endOptions(value:string) { return endTimes.some(o=>o.value===value)||!value ? endTimes : [{value,label:value},...endTimes] }
 const dateLabel=computed(()=>draft.start_date ? `${draft.start_date} — ${draft.end_date??'请选择结束日期'}` : '请重新选择日期')
 function requestDraft() {
-  return {...draft,effective_from:draft.start_date+'T00:00:00',periods:draft.periods.map(p=>({start:p.start,end:p.end,electricity:p.electricity,service:p.service}))}
+  return {...draft,effective_from:draft.start_date+'T00:00:00',periods:draft.periods.map(p=>({start:p.start,end:p.end,electricity:p.electricity,service:p.service,period_type:p.period_type||null}))}
 }
 function validateEditor() {
   if(!draft.start_date || !draft.end_date)return '请选择适用日期'
@@ -82,12 +82,12 @@ async function backToList() {
   editing.value=false;comparisonData.value=null;error.value='';validationError.value='';await loadList()
 }
 function newDraft() {
-  Object.assign(draft,{station_id:'',effective_from:'',start_date:'',end_date:null as string|null,free_minutes:0,minimum_amount:'0.00',reason:'',periods:[{start:'00:00:00',end:'12:00:00',electricity:'',service:''},{start:'12:00:00',end:'24:00:00',electricity:'',service:''}]})
+  Object.assign(draft,{station_id:'',effective_from:'',start_date:'',end_date:null as string|null,free_minutes:0,minimum_amount:'0.00',reason:'',periods:[{start:'00:00:00',end:'12:00:00',electricity:'',service:'',period_type:''},{start:'12:00:00',end:'24:00:00',electricity:'',service:'',period_type:''}]})
   legacyTime.value='';baseline.value=JSON.stringify(draft);draftId.value=crypto.randomUUID();revision.value=null;step.value=1;error.value='';validationError.value='';savedMessage.value='';editing.value=true
 }
 async function openDraft(id:string) {
   error.value='';validationError.value='';busy.value=true
-  try { const data=await request<{draft:typeof draft;revision:string}>(`/api/admin/tariffs/drafts/${id}`);Object.assign(draft,{...data.draft,start_date:data.draft.start_date??'',end_date:data.draft.end_date??null,periods:data.draft.periods.map(p=>({...p,end:('end_of_day' in p && p.end_of_day)?'24:00:00':p.end}))});legacyTime.value=data.draft.start_date?'':data.draft.effective_from;baseline.value=JSON.stringify(draft);draftId.value=id;revision.value=data.revision;step.value=1;editing.value=true;comparisonData.value=null;savedMessage.value='' }
+  try { const data=await request<{draft:typeof draft;revision:string}>(`/api/admin/tariffs/drafts/${id}`);Object.assign(draft,{...data.draft,start_date:data.draft.start_date??'',end_date:data.draft.end_date??null,periods:data.draft.periods.map(p=>({...p,period_type:p.period_type??'',end:('end_of_day' in p && p.end_of_day)?'24:00:00':p.end}))});legacyTime.value=data.draft.start_date?'':data.draft.effective_from;baseline.value=JSON.stringify(draft);draftId.value=id;revision.value=data.revision;step.value=1;editing.value=true;comparisonData.value=null;savedMessage.value='' }
   catch(e) { error.value=e instanceof Error?e.message:'草稿加载失败' }
   finally { busy.value=false }
 }
@@ -112,6 +112,7 @@ function next() {
   error.value='';validationError.value=''
   if(step.value===1 && (!draft.station_id || !draft.start_date || !draft.end_date)) {showValidation('请选择场站、开始日期和结束日期');return}
   if(step.value===1 && draft.end_date && draft.end_date<draft.start_date){showValidation('结束日期不能早于开始日期');return}
+  if(step.value===2 && draft.periods.some(p=>!p.period_type)){showValidation('请为每个时段选择峰、平或谷');return}
   if(step.value===2){const invalid=coverageError(draft.periods);if(invalid){showValidation(invalid);return}}
   if(step.value===2 && draft.periods.some(p=>!p.start||!p.end||!/^\d+(\.\d{1,4})?$/.test(p.electricity)||!/^\d+(\.\d{1,4})?$/.test(p.service))) { showValidation('请为每个时段选择起止时间，并填写电费、服务费。金额须非负，最多四位小数。');return }
   step.value=Math.min(3,step.value+1)
@@ -174,6 +175,7 @@ async function preview() {
         <h2>分时价格</h2><p class="plan-intro">每天重复，时段需覆盖全天且不能重叠。</p>
         <article v-for="(period,index) in draft.periods" :key="index" class="price-period">
           <header><strong><span class="period-dot"/>时段 {{index+1}}</strong><el-button link :disabled="draft.periods.length<=1" @click="draft.periods.splice(index,1)">删除</el-button></header>
+          <el-form-item label="时段类型"><el-select v-model="period.period_type" placeholder="选择峰、平或谷" :aria-label="`第${index+1}段类型`"><el-option v-for="kind in ['峰','平','谷']" :key="kind" :label="kind" :value="kind"/></el-select></el-form-item>
           <div class="tariff-fields period-times">
             <el-form-item label="开始时间"><el-time-picker v-model="period.start" :editable="false" :clearable="false" value-format="HH:mm:ss" format="HH:mm:ss" placeholder="选择开始时间" :aria-label="`第${index+1}段开始时间`"/></el-form-item>
             <el-form-item label="结束时间"><el-select-v2 v-model="period.end" :options="endOptions(period.end)" filterable placeholder="选择结束时间" :aria-label="`第${index+1}段结束时间`"/></el-form-item>
@@ -181,7 +183,7 @@ async function preview() {
           <span v-if="period.start && period.end && period.end!=='24:00:00' && period.end<period.start" class="overnight-note">结束时间为次日 {{period.end.slice(0,5)}}</span>
           <div class="price-equation"><el-form-item label="电费 / 元每度"><el-input v-model="period.electricity" placeholder="例如 0.85" :aria-label="`第${index+1}段电费`"/></el-form-item><span>＋</span><el-form-item label="服务费 / 元每度"><el-input v-model="period.service" placeholder="例如 0.30" :aria-label="`第${index+1}段服务费`"/></el-form-item><span>＝</span><div class="price-total"><small>合计</small><strong>{{totalPrice(period.electricity,period.service)}}</strong></div></div>
         </article>
-        <el-button plain :disabled="draft.periods.length>=48" @click="draft.periods.push({start:'',end:'',electricity:'',service:''})">＋ 添加时段</el-button>
+        <el-button plain :disabled="draft.periods.length>=48" @click="draft.periods.push({start:'',end:'',electricity:'',service:'',period_type:''})">＋ 添加时段</el-button>
         <details class="optional-fees"><summary>其他收费设置</summary><div class="tariff-fields">
           <el-form-item label="免费服务时长 / 分钟"><template #label>免费服务时长 / 分钟 <el-tooltip content="0表示不免。仅免服务费，电费仍按实际电量收取。" trigger="click"><button type="button" class="field-help" aria-label="查看免费服务时长说明">?</button></el-tooltip></template><el-input-number v-model="draft.free_minutes" :min="0" :max="1440" :precision="0"/></el-form-item>
           <el-form-item label="最低收费 / 元"><template #label>最低收费 / 元 <el-tooltip content="0表示不设最低收费。有电量才适用，不足时补差，并非另外加收。" trigger="click"><button type="button" class="field-help" aria-label="查看最低收费说明">?</button></el-tooltip></template><el-input v-model="draft.minimum_amount"/></el-form-item>
@@ -190,7 +192,7 @@ async function preview() {
       <div v-if="step===3">
         <h2>核对方案</h2>
         <div class="review-facts"><p><span>适用场站</span><strong>{{stationName}}</strong></p><p><span>适用日期</span><strong>{{dateLabel}}</strong></p><p><span>免费服务时长 / 最低收费</span><strong>{{draft.free_minutes}} 分钟 / {{draft.minimum_amount}} 元</strong></p></div>
-        <div v-for="(period,index) in draft.periods" :key="index" class="review-period"><span>{{period.start.slice(0,5)}} — {{period.end.slice(0,5)}}{{period.end!=='24:00:00' && period.end<period.start?'（次日）':''}}</span><strong>{{totalPrice(period.electricity,period.service)}}</strong></div>
+        <div v-for="(period,index) in draft.periods" :key="index" class="review-period"><span>{{period.period_type||'待补类型'}} · {{period.start.slice(0,5)}} — {{period.end.slice(0,5)}}{{period.end!=='24:00:00' && period.end<period.start?'（次日）':''}}</span><strong>{{totalPrice(period.electricity,period.service)}}</strong></div>
         <el-form-item label="调整原因"><el-input v-model="draft.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit placeholder="填写本次调价原因"/></el-form-item>
         <el-button :loading="busy" @click="preview">检查方案</el-button><el-button v-if="storageEnabled" type="primary" :loading="busy" @click="saveDraft">保存草稿</el-button>
         <section v-if="result" class="plan-result" aria-live="polite">

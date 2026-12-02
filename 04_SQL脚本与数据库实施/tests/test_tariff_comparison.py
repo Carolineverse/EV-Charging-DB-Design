@@ -27,3 +27,21 @@ def test_overnight_windows_and_four_decimal_exactness():
 
 def test_invalid_proposed_coverage_is_rejected():
     with pytest.raises(ValueError):compare_rates((),(rate(0,8),))
+
+
+def test_types_follow_each_split_segment_without_guessing_from_prices():
+    before=UnitRate(time(0),time(0),D('1'),D('.3'),True,'谷')
+    after=(UnitRate(time(0),time(8),D('1'),D('.3'),False,'峰'),
+           UnitRate(time(8),time(0),D('1'),D('.3'),False,'平'))
+    rows=compare_rates((before,),after)
+    assert [r['new']['period_type'] for r in rows]==['峰','平']
+    assert all(r['old']['period_type']=='谷' and D(r['delta'])==0 for r in rows)
+
+
+def test_legacy_draft_type_is_missing_and_invalid_type_is_rejected():
+    from pydantic import ValidationError
+    from evplatform.web.tariff_routes import Period
+    data=dict(start='00:00:00',end='24:00:00',electricity='1',service='.3')
+    assert Period(**data).period_type is None
+    assert Period(**data,period_type='谷').period_type=='谷'
+    with pytest.raises(ValidationError):Period(**data,period_type='自动')

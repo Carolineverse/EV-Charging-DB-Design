@@ -18,6 +18,19 @@ beforeEach(() => {
 })
 
 describe('application entry routing', () => {
+  it('recognizes publication preparation as a child of the existing review permission', () => {
+    const route=router.resolve('/admin/price-reviews/example/publication')
+    expect(route.meta.parentPage).toBe('price-reviews')
+    expect(route.meta.title).toBe('发布前核对')
+  })
+
+  it('denies publication preparation when the account cannot open reviews', async () => {
+    auth.token='test-token'
+    auth.user={role_code:'R01'}
+    auth.groups=[{group:'工作台',items:[{path:'/admin/dashboard'}]}]
+    await router.push('/admin/price-reviews/example/publication')
+    expect(router.currentRoute.value.path).toBe('/403')
+  })
   it('keeps the root and legacy entry points out of the 404 catch-all', () => {
     for (const path of ['/', '/dashboard', '/stations', '/notifications', '/modules/orders']) {
       const route = router.resolve(path)

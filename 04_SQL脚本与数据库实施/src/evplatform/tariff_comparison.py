@@ -11,6 +11,7 @@ class UnitRate:
     electricity: Decimal
     service: Decimal
     end_of_day: bool = False
+    period_type: str | None = None
 
 
 def compare_rates(old, new):
@@ -25,7 +26,7 @@ def compare_rates(old, new):
     points=sorted(points)
     def clock(v): return '24:00:00' if v==86400 else f'{v//3600:02}:{v%3600//60:02}:{v%60:02}'
     def price(rate):
-        return {'electricity':str(rate.electricity),'service':str(rate.service),'total':str(rate.electricity+rate.service)}
+        return {'period_type':rate.period_type,'electricity':str(rate.electricity),'service':str(rate.service),'total':str(rate.electricity+rate.service)}
     result=[]
     for a,b in zip(points,points[1:]):
         if a==b:continue

@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 import os
 import json
+from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -16,6 +17,7 @@ ACCESS = require_permission('TARIFF_MANAGE', 'ALL', roles=('R01',))
 
 
 class Period(BaseModel):
+    period_type: Literal["峰", "平", "谷"] | None = None
     start: time
     end: time
     electricity: Decimal = Field(ge=0, max_digits=10, decimal_places=4)
@@ -254,11 +256,12 @@ def comparison(draft_id:UUID, account=Depends(ACCESS), session=Depends(get_sessi
     else:
         baseline=versions[0]
         old=session.execute(text('SELECT * FROM dbo.BillingRule WITH (HOLDLOCK) WHERE rule_version_id=:id'),{'id':baseline['rule_version_id']}).mappings().all()
-        rows=compare_rates(tuple(UnitRate(r['period_start_time'],r['period_end_time'],r['electricity_price'],r['service_price']) for r in old),
-                           tuple(UnitRate(p.start,p.end,p.electricity,p.service,p.end_of_day) for p in body.periods))
+        rows=compare_rates(tuple(UnitRate(r['period_start_time'],r['period_end_time'],r['electricity_price'],r['service_price'],period_type=r['period_type'].strip()) for r in old),
+                           tuple(UnitRate(p.start,p.end,p.electricity,p.service,p.end_of_day,p.period_type) for p in body.periods))
     station=session.execute(text('SELECT station_name FROM dbo.ChargingStation WHERE station_id=:id'),{'id':body.station_id}).scalar_one()
     checks=preview(body,account,session)
     comparison_errors=list(checks['errors'])
+    if any(p.period_type is None for p in body.periods):comparison_errors.append('请补齐每段峰、平、谷类型，保存后重新提交审核')
     if baseline_issue:comparison_errors.append(baseline_issue)
     comparison_errors.extend(f"{r['start']}—{r['end']}：{r['issue']}" for r in rows if r['issue'])
     return {'draft_id':str(draft_id),'revision':bytes(row['revision']).hex().upper(),'baseline_hash':baseline_hash(session,body),'station_name':station,

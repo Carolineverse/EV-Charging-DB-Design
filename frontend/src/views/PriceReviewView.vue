@@ -54,7 +54,7 @@ onMounted(load);watch(()=>route.params.id,load)
       <section v-if="detail.decision" class="review-decision"><h3>历史审核意见 · {{detail.decision==='APPROVED'?'通过':'驳回'}}</h3><p>{{detail.reviewed_by}} · {{detail.reviewed_at?.replace('T',' ')}}</p><p>{{detail.opinion}}</p></section>
       <template v-if="detail.state==='PENDING' && detail.can_review"><label for="price-review-opinion">审核意见</label><el-input id="price-review-opinion" v-model="opinion" type="textarea" :rows="3" maxlength="1000" show-word-limit :disabled="busy" placeholder="填写通过或驳回的依据"/><div class="review-actions"><el-button :disabled="busy" @click="decide('REJECTED')">驳回</el-button><el-button type="primary" :disabled="busy" @click="decide('APPROVED')">通过审核</el-button></div></template>
       <p v-else-if="detail.state==='PENDING'" class="muted">请由另一位管理员审核，本人不能审核自己提交的方案。</p>
-      <section v-if="detail.publication_check_enabled" class="publication-check"><h3>发布条件</h3><el-button :disabled="busy" @click="checkPublication">检查发布条件</el-button>
+      <section v-if="detail.publication_check_enabled" class="publication-check"><h3>发布条件</h3><router-link :to="`/admin/price-reviews/${detail.request_id}/publication`">打开发布前核对页</router-link> <el-button :disabled="busy" @click="checkPublication">检查发布条件</el-button>
       <template v-if="publication"><p v-for="item in publication.checks" :key="item.label">{{item.passed?'✓':'待处理'}} · {{item.label}}</p><el-alert v-for="issue in publication.issues" :key="issue" :title="issue" type="warning" :closable="false"/><p class="muted">{{publication.notice}}</p></template></section>
     </section>
   </div>

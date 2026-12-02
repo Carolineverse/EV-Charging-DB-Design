@@ -40,7 +40,7 @@ def verify(trial=False):
                 body={'station_id':'QH_SIM_ST','effective_from':(now+timedelta(days=2)).strftime('%Y-%m-%dT00:00:00'),
                     'start_date':(now+timedelta(days=2)).date().isoformat(),'end_date':(now+timedelta(days=2)).date().isoformat(),
                     'free_minutes':0,'minimum_amount':'1.00','reason':'价格审核回滚验收',
-                    'periods':[{'start':'00:00:00','end':'24:00:00','electricity':'0.85','service':'0.30'}]}
+                    'periods':[{'start':'00:00:00','end':'24:00:00','electricity':'0.85','service':'0.30','period_type':'平'}]}
                 def create_draft():
                     id=str(uuid4());r=client.post('/api/admin/tariffs/drafts/'+id,headers=author,json={'draft':body})
                     assert r.status_code==200,r.text
@@ -55,6 +55,14 @@ def verify(trial=False):
                     again=client.post(url,headers=author,json=payload)
                     assert again.status_code==200 and again.json()['is_idempotent'] and again.json()['request_id']==result.json()['request_id'], (result.text,again.text)
                     return result.json()['request_id'],payload
+                body['periods'][0]['period_type']=None
+                legacy=create_draft()
+                legacy_comparison=client.get(f'/api/admin/tariffs/drafts/{legacy}/comparison',headers=author).json()
+                assert any('峰、平、谷' in e for e in legacy_comparison['errors'])
+                rejected=client.post(f'/api/admin/tariffs/drafts/{legacy}/submit-review',headers=author,json={
+                    'revision':legacy_comparison['revision'],'comparison_hash':legacy_comparison['baseline_hash']})
+                assert rejected.status_code==409,rejected.text
+                body['periods'][0]['period_type']='平'
                 id=create_draft();rid,payload=submit(id);url='/api/admin/price-reviews/'+rid
                 info=client.get(url,headers=reviewer);assert info.status_code==200,info.text
                 assert info.json()['state']=='PENDING' and info.json()['can_review']
