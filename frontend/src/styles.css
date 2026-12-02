@@ -63,8 +63,6 @@ code { padding: 3px 7px; border-radius: 5px; background: #eef2ef; color: #42544a
 .account-copy strong { font-size: 13px; }
 .account-copy span { color: var(--muted); font-size: 11px; }
 .page-content { max-width: 1600px; margin: auto; padding: 32px 36px 60px; }
-.portal-personal { --green: #36745d; }
-.portal-personal .sidebar { background: #18352e; }
 .portal-enterprise { --green: #526c32; }
 .portal-enterprise .sidebar { background: #26341e; }
 
@@ -211,15 +209,6 @@ code { padding: 3px 7px; border-radius: 5px; background: #eef2ef; color: #42544a
 .notice-item { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid #edf1f3; }
 .notice-item p { font-size: 14px; line-height: 1.7; margin-bottom: 6px; }.notice-item time { font-size: 12px; color: #81909a; }
 .notice-marker { background: #86b6a5; height: 7px; width: 7px; margin-top: 8px; border-radius: 50%; flex-shrink: 0; }
-.portal-personal { display: block; }
-.portal-personal .sidebar { position: relative; height: auto; flex-direction: row; align-items: center; border-bottom: 1px solid var(--line); background: #fff; padding-right: 22px; }
-.portal-personal .brand { padding: 20px 30px; flex-shrink: 0; }
-.portal-personal .portal-label,.portal-personal .sidebar-foot,.portal-personal .el-sub-menu__title { display: none; }
-.portal-personal .navigation { display: flex; flex-wrap: wrap; overflow: visible; }
-.portal-personal .el-menu--inline { display: flex !important; }
-.portal-personal .el-menu-item { margin: 0 3px; padding: 0 14px !important; }
-.portal-personal .topbar { display: none; }
-.portal-personal .page-content { max-width: 1220px; padding-top: 40px; }
 .portal-enterprise .sidebar { background: #152d40; color: #c0ced7; border: 0; }
 .portal-enterprise .brand strong { color: white; }.portal-enterprise .brand small { color: #829bac; }
 .portal-enterprise .portal-label { color: #b0cad8; background: #ffffff08; border-color: #355062; }
@@ -229,8 +218,8 @@ code { padding: 3px 7px; border-radius: 5px; background: #eef2ef; color: #42544a
 .login-hero { background: radial-gradient(ellipse at top right, #31596a, transparent 70%), #173d41; }
 .login-hero .brand-mark { background: #b5dac4; color: #184d43; }
 .login-card label { font-size: 14px; }.login-note { font-size: 13px; }
-@media(max-width: 1050px) { .overview-grid { grid-template-columns: 1fr; }.app-shell { grid-template-columns: 210px minmax(0, 1fr); }.portal-personal { display: block; }.account-area { gap: 10px; }.page-content { padding: 24px; } }
-@media(max-width: 720px) { .app-shell { display: block; }.sidebar { position: relative; height: auto; }.navigation { max-height: 240px; }.brand { padding: 16px 20px; }.portal-label,.sidebar-foot { display: none; }.topbar { padding: 16px; }.account-copy span { display: none; }.page-content { padding: 20px 14px 50px; }.dashboard-heading h1 { font-size: 25px; }.dashboard-heading { align-items: start; }.business-metrics { grid-template-columns: repeat(2, 1fr); gap: 12px; }.business-metrics article { padding: 18px; }.metric-rule { display: none; }.portal-personal .sidebar { flex-wrap: wrap; padding: 0 12px 12px; }.portal-personal .brand { padding: 16px 10px; }.portal-personal .navigation { flex-basis: 100%; }.portal-personal .el-menu-item { font-size: 13px; padding: 0 10px !important; }.login-page { display: block; }.login-hero { padding: 30px; }.hero-copy { margin: 35px 0 10px; }.hero-copy h1 { font-size: 38px; }.login-panel { padding: 30px; } }
+@media(max-width: 1050px) { .overview-grid { grid-template-columns: 1fr; }.app-shell { grid-template-columns: 210px minmax(0, 1fr); }.account-area { gap: 10px; }.page-content { padding: 24px; } }
+@media(max-width: 720px) { .app-shell { display: block; }.sidebar { position: relative; height: auto; }.navigation { max-height: 240px; }.brand { padding: 16px 20px; }.portal-label,.sidebar-foot { display: none; }.topbar { padding: 16px; }.account-copy span { display: none; }.page-content { padding: 20px 14px 50px; }.dashboard-heading h1 { font-size: 25px; }.dashboard-heading { align-items: start; }.business-metrics { grid-template-columns: repeat(2, 1fr); gap: 12px; }.business-metrics article { padding: 18px; }.metric-rule { display: none; }.login-page { display: block; }.login-hero { padding: 30px; }.hero-copy { margin: 35px 0 10px; }.hero-copy h1 { font-size: 38px; }.login-panel { padding: 30px; } }
 .station-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:18px; margin:20px 0; }
 .station-card { padding:22px; border:1px solid var(--line); border-radius:12px; background:linear-gradient(155deg,#f1f8f5,white 50%); }
 .station-card-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
@@ -238,7 +227,6 @@ code { padding: 3px 7px; border-radius: 5px; background: #eef2ef; color: #42544a
 .station-card h3 { font-size:18px; margin-bottom:12px; }.station-card p { color:var(--muted); font-size:14px; line-height:1.8; min-height:48px; }
 .station-card-info { display:flex; justify-content:space-between; gap:10px; color:var(--muted); font-size:13px; margin:16px 0; }
 .station-detail { margin-top:22px; }
-.personal-account { display:flex; align-items:center; gap:12px; font-size:14px; white-space:nowrap; }
 .error-page { min-height:100vh; display:flex; align-items:center; justify-content:center; flex-direction:column; padding:32px; text-align:center; }
 .error-page > p { font-size:76px; color:#a9c8be; margin-bottom:18px; font-weight:700; }.error-page h1 { font-size:26px; }.error-page span { color:var(--muted); }.error-home { margin-top:30px; padding:12px 26px; background:#147e72; border-radius:8px; color:white; }
 .order-detail { margin-top:30px; padding-top:24px; border-top:1px solid var(--line); }
@@ -259,14 +247,6 @@ code { padding: 3px 7px; border-radius: 5px; background: #eef2ef; color: #42544a
 .charge-stats { display:grid; grid-template-columns:repeat(3,1fr); margin:40px 0; }.charge-stats article { display:flex; align-items:center; flex-direction:column; gap:14px; padding:10px; border-right:1px solid var(--line); }.charge-stats article:last-child { border:0; }.charge-stats strong { font-size:32px; font-weight:600; font-variant-numeric:tabular-nums; }.charge-stats small { font-size:15px; font-weight:400; }.charge-stats span { font-size:13px; color:var(--muted); }
 .charge-actions { display:flex; justify-content:center; gap:16px; align-items:center; margin:30px 0; }.charge-pay { background:#147e72; color:white; border-radius:8px; padding:12px 24px; font-size:14px; }.charge-session > .muted { text-align:center; font-size:12px; }
 .charge-events { margin-top:24px; padding:28px 36px; }.charge-events h3 { font-size:17px; margin:0 0 20px; }.charge-command { display:flex; gap:24px; justify-content:space-between; font-size:13px; border-bottom:1px solid var(--line); padding:16px 0; }.charge-command strong { font-weight:500; }.charge-events summary { cursor:pointer; font-size:13px; color:var(--muted); padding:20px 0 8px; }.charge-records { margin-top:24px; }
-@media(max-width:720px) {
-  .portal-personal .sidebar { gap:0; padding:0 12px; }
-  .portal-personal .brand { order:0; padding:14px 6px; }
-  .portal-personal .personal-account { order:1; margin-left:auto; gap:8px; font-size:13px; }
-  .portal-personal .navigation { order:2; flex:0 0 100%; min-width:0; max-width:100%; max-height:60px; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; padding-bottom:5px; scrollbar-width:thin; scrollbar-color:#9fb9bc #eef3f4; }
-  .portal-personal .navigation>.el-sub-menu { flex:0 0 auto; }
-  .portal-personal .navigation .el-menu--inline { flex-wrap:nowrap; }
-  .portal-personal .navigation .el-menu-item { flex-shrink:0; height:46px; line-height:46px; }
-}
+
 @media(max-width:850px) { .charge-start-grid { grid-template-columns:1fr; }.charge-heading { align-items:flex-start; }.charge-heading h1 { font-size:25px; }.charge-heading > a { white-space:nowrap; font-size:12px; }.charge-stats strong { font-size:23px; }.charge-session,.charge-events { padding:22px 18px; } }
 @media(max-width:480px) { .charge-stats { gap:8px; }.charge-stats strong { font-size:18px; }.charge-stats small { font-size:11px; }.charge-stats article { padding:8px 3px; }.charge-start-grid .panel { padding:22px 18px; }.charge-heading { flex-direction:column; gap:8px; } }

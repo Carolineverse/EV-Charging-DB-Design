@@ -10,9 +10,27 @@ const route = useRoute()
 const router = useRouter()
 const config = computed(() => auth.user ? portalConfig[auth.user.role_code] : null)
 const pageTitle = computed(() => route.meta.title ?? auth.moduleFor(String(route.params.key ?? ''))?.label ?? '工作台')
-const menuSearch = computed(() => auth.groups.map(group => ({
-  ...group, items: group.items.filter(item => item.implemented),
-})).filter(group => group.items.length))
+const menuSearch = computed(() => {
+  const groups = auth.groups.map(group => ({
+    ...group, items: group.items.filter(item => item.implemented),
+  })).filter(group => group.items.length)
+  if (auth.user?.role_code !== 'R04') return groups
+
+  const sections = [
+    { group: '充电服务', keys: ['personal-dashboard', 'public-stations', 'charging-start', 'charging-progress', 'orders'] },
+    { group: '我的账户', keys: ['vehicles', 'fleet-invitations-self', 'coupons-self', 'wallet', 'personal-invoice-apply'] },
+    { group: '服务支持', keys: ['feedback-self', 'notifications'] },
+  ]
+  const items = groups.flatMap(group => group.items)
+  const arranged = sections.map(section => ({
+    group: section.group,
+    items: section.keys.flatMap(key => items.filter(item => item.key === key)),
+  })).filter(group => group.items.length)
+  const assigned = new Set(sections.flatMap(section => section.keys))
+  return [...arranged, ...groups.map(group => ({
+    ...group, items: group.items.filter(item => !assigned.has(item.key)),
+  })).filter(group => group.items.length)]
+})
 
 function logout() {
   auth.logout()
@@ -37,7 +55,6 @@ function logout() {
           </el-menu-item>
         </el-sub-menu>
       </el-menu>
-      <div v-if="auth.user.portal === 'personal'" class="personal-account"><span>{{ auth.user.display_name }}</span><el-button text @click="logout">退出</el-button></div>
       <div class="sidebar-foot">{{ auth.user.role_name }}<br />{{ config.portalName }}</div>
     </aside>
     <section class="workspace">
