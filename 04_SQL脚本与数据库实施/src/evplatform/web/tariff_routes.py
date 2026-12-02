@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 from evplatform.web.dependencies import get_session, require_permission
 from evplatform.services import log_operation
+from evplatform.tariff_comparison import UnitRate, compare_rates
 
 router = APIRouter()
 ACCESS = require_permission('TARIFF_MANAGE', 'ALL', roles=('R01',))
@@ -213,3 +214,43 @@ def preview(body: Draft, account=Depends(ACCESS), session=Depends(get_session)):
             'replacing_versions':replacing, 'scheduled_versions':future, 'currently_charging_orders':charging,
             'publication_enabled':False,
             'notice':'此处仅预览，不保存或发布。生效后的新订单及仍在充电订单的后续费用段使用新单价；免费时长和起步金额沿用各订单启动规则。当前充电数量为查询快照，不能预测届时实际数量。'}
+
+
+@router.get('/admin/tariffs/drafts/{draft_id}/comparison')
+def comparison(draft_id:UUID, account=Depends(ACCESS), session=Depends(get_session)):
+    require_storage(session)
+    row=session.execute(text('SELECT * FROM dbo.PublicTariffDraft WITH (HOLDLOCK) WHERE draft_id=:id'),{'id':str(draft_id)}).mappings().one_or_none()
+    if row is None:raise HTTPException(404,'草稿不存在')
+    try:
+        body=Draft.model_validate_json(row['draft_payload'])
+    except ValueError as exc:
+        raise HTTPException(422,'草稿格式需要更新，请先继续编辑并保存') from exc
+    if body.start_date is None or body.end_date is None:
+        raise HTTPException(422,'请先补齐适用日期并保存草稿')
+    errors=validate_coverage(body.periods)
+    if errors:raise HTTPException(422,errors[0])
+    # The baseline is the original public plan for the first day, not a claim
+    # about every day in the proposed range or a frozen version for live orders.
+    versions=session.execute(text('''SELECT * FROM dbo.BillingRuleVersion WITH (HOLDLOCK)
+        WHERE station_id=:station AND enterprise_id IS NULL AND status='ACTIVE'
+        AND effective_from<:day_end AND (effective_to IS NULL OR effective_to>:start)'''),
+        {'station':body.station_id,'start':body.effective_from,'day_end':body.effective_from+timedelta(days=1)}).mappings().all()
+    baseline=None;baseline_issue=None;rows=[]
+    if len(versions)!=1 or versions[0]['effective_from']>body.effective_from or (versions[0]['effective_to'] is not None and versions[0]['effective_to']<body.effective_from+timedelta(days=1)):
+        baseline_issue='开始日没有唯一覆盖全天的公共价格版本，无法直接对比；请先核实原价格计划。'
+    else:
+        baseline=versions[0]
+        old=session.execute(text('SELECT * FROM dbo.BillingRule WITH (HOLDLOCK) WHERE rule_version_id=:id'),{'id':baseline['rule_version_id']}).mappings().all()
+        rows=compare_rates(tuple(UnitRate(r['period_start_time'],r['period_end_time'],r['electricity_price'],r['service_price']) for r in old),
+                           tuple(UnitRate(p.start,p.end,p.electricity,p.service,p.end_of_day) for p in body.periods))
+    station=session.execute(text('SELECT station_name FROM dbo.ChargingStation WHERE station_id=:id'),{'id':body.station_id}).scalar_one()
+    checks=preview(body,account,session)
+    comparison_errors=list(checks['errors'])
+    if baseline_issue:comparison_errors.append(baseline_issue)
+    comparison_errors.extend(f"{r['start']}—{r['end']}：{r['issue']}" for r in rows if r['issue'])
+    return {'draft_id':str(draft_id),'revision':bytes(row['revision']).hex().upper(),'station_name':station,
+            'start_date':body.start_date,'end_date':body.end_date,'reason':body.reason,'checked_at':checks['server_time'],
+            'baseline_version':str(baseline['rule_version_id']) if baseline else None,'baseline_issue':baseline_issue,
+            'rows':rows,'fees':{'old_free_minutes':baseline['free_minutes'] if baseline else None,
+              'old_minimum':str(baseline['minimum_amount']) if baseline else None,'new_free_minutes':body.free_minutes,'new_minimum':str(body.minimum_amount)},
+            'errors':comparison_errors,'validation_passed':not comparison_errors,'publication_enabled':False}

@@ -6,6 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 from unittest.mock import patch
+from decimal import Decimal
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -50,6 +51,7 @@ def verify(trial=False):
                 rev=first.json()['revision']
                 assert client.post(url,headers=admin,json={'draft':body}).json()['revision']==rev
                 assert client.get(url,headers=admin).json()['draft']['reason']==body['reason']
+                assert client.get(url+'/comparison',headers=admin).status_code==422  # incomplete date range
                 listing=client.get('/api/admin/tariffs/drafts',headers=admin)
                 assert listing.status_code==200 and listing.json()['total']==count_before+1,listing.text
                 body['reason']='第二次修改'
@@ -64,8 +66,10 @@ def verify(trial=False):
                     h=headers(name)
                     assert client.get('/api/admin/tariffs/drafts',headers=h).status_code==403
                     assert client.get(url,headers=h).status_code==403
+                    assert client.get(url+'/comparison',headers=h).status_code==403
                     assert client.post(url,headers=h,json={'draft':body}).status_code==403
                 assert client.get('/api/admin/tariffs/drafts').status_code==401
+                assert client.get(url+'/comparison').status_code==401
                 assert client.get('/api/admin/tariffs/drafts?page=0',headers=admin).status_code==422
                 assert client.get('/api/admin/tariffs/drafts/'+str(uuid4()),headers=admin).status_code==404
                 body['station_id']='MISSING-STATION'
@@ -99,12 +103,26 @@ def verify(trial=False):
                 assert fixed.status_code==200,fixed.text
                 assert fixed.json()['draft']['periods'][0]['end']=='00:00:00'
                 assert fixed.json()['draft']['periods'][0]['end_of_day'] is True
+                original=client.get(url,headers=admin).json()
+                audit_before=c.execute(text("SELECT COUNT(*) FROM dbo.OperationLog WHERE object_type='PublicTariffDraft' AND object_id=:id"),{'id':draft_id}).scalar_one()
+                compared=client.get(url+'/comparison',headers=admin)
+                assert compared.status_code==200,compared.text
+                data=compared.json()
+                assert data['revision']==original['revision'] and not data['publication_enabled']
+                assert data['baseline_version'] is not None and data['baseline_issue'] is None and len(data['rows'])>=2
+                assert all(Decimal(r['delta'])==Decimal(r['new']['total'])-Decimal(r['old']['total']) for r in data['rows'])
+                assert data['rows'][0]['start']=='00:00:00' and data['rows'][-1]['end']=='24:00:00'
+                assert client.get(url,headers=admin).json()==original
+                assert c.execute(text("SELECT COUNT(*) FROM dbo.OperationLog WHERE object_type='PublicTariffDraft' AND object_id=:id"),{'id':draft_id}).scalar_one()==audit_before
+                assert client.get('/api/admin/tariffs/drafts/'+str(uuid4())+'/comparison',headers=admin).status_code==404
+                print('PASS saved-draft comparison: actual public baseline, union time windows, Decimal differences, unchanged draft/audit, permission isolation')
                 body['periods']=[{'start':'00:00:00','end':'12:00:00','electricity':'1','service':'0'},
                                  {'start':'11:00:00','end':'23:00:00','electricity':'1','service':'0'}]
                 assert client.post(url,headers=admin,json={'draft':body,'revision':fixed.json()['revision']}).status_code==422
                 print('PASS inclusive single day / exclusive next midnight, missing continuation, legacy timestamp preservation, explicit date revision, 24:00 storage, balanced gap/overlap rejection')
                 os.environ['EV_TARIFF_DRAFTS_ENABLED']='0'
                 assert client.post(url,headers=admin,json={'draft':body}).status_code==503
+                assert client.get(url+'/comparison',headers=admin).status_code==503
                 assert not client.get('/api/admin/tariffs/options',headers=admin).json()['draft_storage_enabled']
                 os.environ['EV_TARIFF_DRAFTS_ENABLED']='1'
                 print('PASS create/load/list/update, retry idempotency, stale revision conflict/no overwrite, audit failure rollback, five roles, paging/404, disabled gate')

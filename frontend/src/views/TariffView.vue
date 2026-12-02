@@ -23,6 +23,15 @@ const baseline = ref('')
 const page = ref(1)
 const total = ref(0)
 const savedMessage = ref('')
+type Price={electricity:string;service:string;total:string}
+type Comparison={draft_id:string;revision:string;station_name:string;start_date:string;end_date:string;reason:string;checked_at:string;baseline_version:string|null;baseline_issue:string|null;rows:{start:string;end:string;old:Price|null;new:Price;delta:string|null;issue:string|null}[];fees:{old_free_minutes:number|null;old_minimum:string|null;new_free_minutes:number;new_minimum:string};errors:string[];validation_passed:boolean}
+const comparisonData=ref<Comparison|null>(null)
+async function loadComparison(id:string) {
+  error.value='';busy.value=true
+  try { comparisonData.value=await request<Comparison>(`/api/admin/tariffs/drafts/${id}/comparison`) }
+  catch(e) { comparisonData.value=null;error.value=e instanceof Error?e.message:'价格对比加载失败' }
+  finally { busy.value=false }
+}
 const items = ref<{draft_id:string;station_name:string;effective_from:string;start_date:string|null;end_date:string|null;updated_by:string;updated_at:string}[]>([])
 const stepNames = ['适用场站', '分时价格', '核对方案']
 const result = ref<{errors:string[];validation_passed:boolean;notice:string;currently_charging_orders:number;replacing_versions:Record<string,unknown>[];scheduled_versions:Record<string,unknown>[]} | null>(null)
@@ -58,7 +67,7 @@ async function loadList() {
 }
 async function backToList() {
   if(!await canDiscard())return
-  editing.value=false;error.value='';validationError.value='';await loadList()
+  editing.value=false;comparisonData.value=null;error.value='';validationError.value='';await loadList()
 }
 function newDraft() {
   Object.assign(draft,{station_id:'',effective_from:'',start_date:'',end_date:null as string|null,free_minutes:0,minimum_amount:'0.00',reason:'',periods:[{start:'00:00:00',end:'12:00:00',electricity:'',service:''},{start:'12:00:00',end:'24:00:00',electricity:'',service:''}]})
@@ -66,7 +75,7 @@ function newDraft() {
 }
 async function openDraft(id:string) {
   error.value='';validationError.value='';busy.value=true
-  try { const data=await request<{draft:typeof draft;revision:string}>(`/api/admin/tariffs/drafts/${id}`);Object.assign(draft,{...data.draft,start_date:data.draft.start_date??'',end_date:data.draft.end_date??null,periods:data.draft.periods.map(p=>({...p,end:('end_of_day' in p && p.end_of_day)?'24:00:00':p.end}))});legacyTime.value=data.draft.start_date?'':data.draft.effective_from;baseline.value=JSON.stringify(draft);draftId.value=id;revision.value=data.revision;step.value=1;editing.value=true;savedMessage.value='' }
+  try { const data=await request<{draft:typeof draft;revision:string}>(`/api/admin/tariffs/drafts/${id}`);Object.assign(draft,{...data.draft,start_date:data.draft.start_date??'',end_date:data.draft.end_date??null,periods:data.draft.periods.map(p=>({...p,end:('end_of_day' in p && p.end_of_day)?'24:00:00':p.end}))});legacyTime.value=data.draft.start_date?'':data.draft.effective_from;baseline.value=JSON.stringify(draft);draftId.value=id;revision.value=data.revision;step.value=1;editing.value=true;comparisonData.value=null;savedMessage.value='' }
   catch(e) { error.value=e instanceof Error?e.message:'草稿加载失败' }
   finally { busy.value=false }
 }
@@ -112,17 +121,33 @@ async function preview() {
 <template>
   <el-config-provider :locale="zhCn">
   <div class="tariff-page">
-    <header class="plan-header"><div><h1>{{editing?'设置充电价格':'价格草稿'}}</h1><p v-if="editing" class="plan-draft-note">{{storageEnabled?(dirty?'有未保存的修改':'编辑后可保存草稿'):'临时方案，离开后不保留'}}</p></div><el-button v-if="!editing" type="primary" :disabled="busy" @click="newDraft">新建草稿</el-button><el-button v-else-if="storageEnabled" :disabled="busy" @click="backToList">返回列表</el-button><span v-else class="plan-badge">未发布</span></header>
-    <el-alert v-if="savedMessage && !editing" :title="savedMessage" type="success" :closable="false"/>
-    <section v-if="!editing" class="panel">
+    <header class="plan-header"><div><h1>{{comparisonData?'价格对比':editing?'设置充电价格':'价格草稿'}}</h1><p v-if="editing" class="plan-draft-note">{{storageEnabled?(dirty?'有未保存的修改':'编辑后可保存草稿'):'临时方案，离开后不保留'}}</p></div><el-button v-if="!editing && !comparisonData" type="primary" :disabled="busy" @click="newDraft">新建草稿</el-button><el-button v-else-if="storageEnabled" :disabled="busy" @click="backToList">返回列表</el-button><span v-else class="plan-badge">未发布</span></header>
+    <el-alert v-if="savedMessage && !editing && !comparisonData" :title="savedMessage" type="success" :closable="false"/>
+    <section v-if="!editing && !comparisonData" class="panel">
       <el-table :data="items" v-loading="busy" empty-text="暂无价格草稿，点击“新建草稿”开始">
         <el-table-column prop="station_name" label="场站" min-width="180"/>
         <el-table-column label="适用日期" min-width="210"><template #default="{row}">{{row.start_date ? `${row.start_date} — ${row.end_date??'待补结束日期'}` : `旧时刻：${row.effective_from.replace('T',' ')}`}}</template></el-table-column>
         <el-table-column prop="updated_by" label="修改人" min-width="130"/>
         <el-table-column label="修改时间" min-width="170"><template #default="{row}">{{row.updated_at.replace('T',' ').split('.')[0]}}</template></el-table-column>
-        <el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="openDraft(row.draft_id)">继续编辑</el-button></template></el-table-column>
+        <el-table-column label="操作" width="190"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="openDraft(row.draft_id)">继续编辑</el-button><el-button link type="primary" :disabled="busy" @click="loadComparison(row.draft_id)">价格对比</el-button></template></el-table-column>
       </el-table>
       <el-pagination v-if="total>20" v-model:current-page="page" :page-size="20" :total="total" layout="prev,pager,next" @current-change="loadList"/>
+    </section>
+    <section v-if="comparisonData" class="panel comparison-panel" v-loading="busy">
+      <h2>{{comparisonData.station_name}}</h2>
+      <p class="tariff-hint">{{comparisonData.start_date}} — {{comparisonData.end_date}} · 仅比较已保存内容，尚未审核或发布</p>
+      <p class="tariff-hint">原价基准：开始日全天适用的公共版本。后续日期的价格计划仍须单独检查。</p>
+      <el-alert v-if="comparisonData.baseline_issue" :title="comparisonData.baseline_issue" type="warning" :closable="false"/>
+      <el-table v-else :data="comparisonData.rows">
+        <el-table-column label="时段" min-width="160"><template #default="{row}">{{row.start.slice(0,5)}} — {{row.end.slice(0,5)}}</template></el-table-column>
+        <el-table-column label="原价 / 元每度" min-width="150"><template #default="{row}"><span v-if="row.old">{{row.old.total}}</span><el-tag v-else type="warning">{{row.issue}}</el-tag></template></el-table-column>
+        <el-table-column label="新价 / 元每度" min-width="140"><template #default="{row}">{{row.new.total}}</template></el-table-column>
+        <el-table-column label="每度差额" min-width="130"><template #default="{row}"><span v-if="row.delta!==null">{{Number(row.delta)>0?'+':''}}{{row.delta}}</span><span v-else>无法计算</span></template></el-table-column>
+        <el-table-column type="expand"><template #default="{row}"><p class="price-detail">电费：{{row.old?.electricity??'无法确定'}} → {{row.new.electricity}} 元/度；服务费：{{row.old?.service??'无法确定'}} → {{row.new.service}} 元/度</p></template></el-table-column>
+      </el-table>
+      <div class="review-facts comparison-fees"><p><span>免费服务时长</span><strong>{{comparisonData.fees.old_free_minutes??'未知'}} → {{comparisonData.fees.new_free_minutes}} 分钟</strong></p><p><span>最低收费</span><strong>{{comparisonData.fees.old_minimum??'未知'}} → {{comparisonData.fees.new_minimum}} 元</strong></p></div>
+      <details class="result-details"><summary>检查结果{{comparisonData.errors.length?`（${comparisonData.errors.length}项待处理）`:''}}</summary><p v-if="!comparisonData.errors.length">检查通过，尚未审核或发布。</p><p v-for="message in comparisonData.errors" :key="message">{{message}}</p><p>调整原因：{{comparisonData.reason}}</p><p>基准版本：{{comparisonData.baseline_version??'无法确定'}} · 查询时间：{{comparisonData.checked_at.replace('T',' ').split('.')[0]}}</p></details>
+      <footer class="plan-actions"><el-button :disabled="busy" @click="loadComparison(comparisonData.draft_id)">刷新对比</el-button><el-button type="primary" :disabled="busy" @click="openDraft(comparisonData.draft_id)">继续编辑</el-button></footer>
     </section>
 
     <nav v-if="editing" class="plan-steps" aria-label="价格方案步骤"><div v-for="(name,index) in stepNames" :key="name" :class="{active:step===index+1,done:step>index+1}" :aria-current="step===index+1?'step':undefined"><b>{{index+1}}</b><span>{{name}}</span></div></nav>
@@ -231,4 +256,7 @@ async function preview() {
 .tariff-page :deep(.el-select-v2) { width:100%; }
 .tariff-page :deep(.el-select-v2__wrapper) { min-height:44px; background:#f7fafc; border-radius:8px; box-shadow:0 0 0 1px #95aab7 inset; }
 .validation-feedback { margin-top:20px; }
+.comparison-panel h2 { font-size:20px; }
+.comparison-fees { margin-top:20px; }
+.price-detail { margin:12px 20px; color:#526774; line-height:1.8; font-size:13px; }
 </style>
