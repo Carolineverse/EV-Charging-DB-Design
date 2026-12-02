@@ -42,9 +42,17 @@ def detail(work_order_id:int, account=Depends(require_permission('WORKORDER_VIEW
         SELECT action_code,occurred_at,CASE WHEN action_code='REASSIGN' THEN JSON_VALUE(after_data,'$.reason') END reason FROM dbo.OperationLog
         WHERE object_type='WorkOrder' AND object_id=:id ORDER BY occurred_at,log_id
     '''), {'id':str(work_order_id)}).mappings().all()
-    reviews=session.execute(text("SELECT r.decision,r.review_evidence,r.device_recovery_evidence,r.reviewed_at,COALESCE(f.staff_name,a.username) reviewer_name FROM dbo.WorkOrderReview r JOIN dbo.SysAccount a ON a.account_id=r.reviewer_account_id LEFT JOIN dbo.StaffProfile f ON f.account_id=a.account_id WHERE r.work_order_id=:id ORDER BY r.review_id"),{'id':work_order_id}).mappings().all()
+    reviews=session.execute(text("SELECT r.request_id,r.decision,r.review_evidence,r.device_recovery_evidence,r.reviewed_at,COALESCE(f.staff_name,a.username) reviewer_name FROM dbo.WorkOrderReview r JOIN dbo.SysAccount a ON a.account_id=r.reviewer_account_id LEFT JOIN dbo.StaffProfile f ON f.account_id=a.account_id WHERE r.work_order_id=:id ORDER BY r.review_id"),{'id':work_order_id}).mappings().all()
+    review_rows=[]
+    for item in reviews:
+        value=dict(item)
+        evidence=session.execute(text("SELECT after_data FROM dbo.OperationLog WHERE object_type='WorkOrder' AND object_id=:id AND action_code=:action AND JSON_VALUE(after_data,'$.request_id')=:request"),{'id':str(work_order_id),'action':'REVIEW_'+item['decision'],'request':str(item['request_id'])}).scalar_one_or_none()
+        value['submission_hash']=json.loads(evidence).get('submission_hash') if evidence else None
+        review_rows.append(value)
     now=session.execute(text('SELECT SYSDATETIME()')).scalar_one()
-    return {'workorder':dict(row),'events':[dict(r) for r in events],'reviews':[dict(r) for r in reviews], 'response':response_state(row,now),'server_time':now}
+    from evplatform.web.repair_materials import detail as material_detail
+    materials=material_detail(session,work_order_id)
+    return {'repair_materials':materials,'workorder':dict(row),'events':[dict(r) for r in events],'reviews':review_rows, 'response':response_state(row,now),'server_time':now}
 
 
 def lock_assigned(session, account, order_id, *, alarm_first=False):
@@ -93,8 +101,7 @@ class RepairRequest(BaseModel):
         return value
 
 
-@router.post('/workorders/{work_order_id}/repair')
-def repair(work_order_id:int, body:RepairRequest, account=Depends(require_permission('WORKORDER_UPDATE','ASSIGNED',roles=('R02',))), session=Depends(get_session)):
+def apply_repair(work_order_id:int, body:RepairRequest, account, session):
     row = lock_assigned(session, account, work_order_id, alarm_first=True)
     if row['repaired_at'] is not None:
         if row['result'] == body.result and (row['parts_replaced'] or '') == body.parts_replaced:
@@ -110,3 +117,14 @@ def repair(work_order_id:int, body:RepairRequest, account=Depends(require_permis
     log_operation(session,'C','WorkOrder',work_order_id,'REPAIR_SUBMIT',actor_account_id=account.account_id,after_data=json.dumps({'result':body.result,'parts_replaced':body.parts_replaced},ensure_ascii=False))
     session.commit()
     return {'work_order_id':str(work_order_id),'status':'PENDING_REVIEW','is_idempotent':False}
+
+
+@router.post('/workorders/{work_order_id}/repair')
+def repair(work_order_id:int, body:RepairRequest, account=Depends(require_permission('WORKORDER_UPDATE','ASSIGNED',roles=('R02',))), session=Depends(get_session)):
+    from evplatform.web import repair_materials
+    row=lock_assigned(session,account,work_order_id,alarm_first=True)
+    if row['repaired_at'] is None and (repair_materials.enabled(session) or repair_materials.current(session,work_order_id)):
+        raise HTTPException(409,'请使用结构化维修材料表单提交或补正')
+    if body.parts_replaced and repair_materials.enabled(session) and account.scope_for('PARTS_REPLACEMENT_RECORD')!='ASSIGNED':
+        raise HTTPException(403,'缺少备件更换记录权限')
+    return apply_repair(work_order_id,body,account,session)

@@ -60,6 +60,7 @@ def dispatch(alarm_id:int,body:DispatchRequest,account=Depends(ADMIN_DISPATCH),s
 
 class ReviewRequest(BaseModel):
     request_id:UUID
+    submission_hash:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
     decision:Literal['APPROVED','RETURNED']
     review_evidence:str=Field(min_length=1,max_length=1000)
     device_recovery_evidence:str=Field(default='',max_length=1000)
@@ -108,9 +109,14 @@ def review(order_id:int,body:ReviewRequest,account=Depends(ADMIN_REVIEW),session
     if prior:
         if (prior['work_order_id'],prior['reviewer_account_id'],prior['decision'],prior['review_evidence'],prior['device_recovery_evidence'] or '')!=(order_id,account.account_id,body.decision,body.review_evidence,body.device_recovery_evidence):
             raise HTTPException(409,'复核请求编号已用于不同内容')
+        if body.submission_hash:
+            proof=session.execute(text("SELECT after_data FROM dbo.OperationLog WHERE object_type='WorkOrder' AND object_id=:id AND action_code=:action AND JSON_VALUE(after_data,'$.request_id')=:request"),{'id':str(order_id),'action':'REVIEW_'+body.decision,'request':str(body.request_id)}).scalar_one_or_none()
+            if not proof or json.loads(proof).get('submission_hash')!=body.submission_hash:raise HTTPException(409,'复核请求编号对应的维修材料不同')
         return {'work_order_id':str(order_id),'status':order['status'],'is_idempotent':True}
     if order['status']!='PENDING_REVIEW' or alarm['status']!='PENDING_REVIEW' or order['repaired_at'] is None:
         raise HTTPException(409,'工单及告警须处于待复核且具有维修提交记录')
+    from evplatform.web.repair_materials import verify_review
+    verify_review(session,order,body.submission_hash)
     actor=session.execute(text("SELECT TOP(1) actor_account_id FROM dbo.OperationLog WHERE object_type='WorkOrder' AND object_id=:id AND action_code='REPAIR_SUBMIT' ORDER BY log_id DESC"),{'id':str(order_id)}).scalar_one_or_none()
     if actor is None: raise HTTPException(409,'缺少可核验的维修提交人，需先核对历史记录')
     if actor==account.account_id: raise HTTPException(409,'维修提交人不能复核自己的工单')
@@ -125,6 +131,6 @@ def review(order_id:int,body:ReviewRequest,account=Depends(ADMIN_REVIEW),session
         session.execute(text("UPDATE dbo.Alarm SET status='RECOVERED',recovered_at=SYSDATETIME(),updated_at=SYSDATETIME() WHERE alarm_id=:id"),{'id':alarm['alarm_id']})
         recover_if_safe(session,alarm)
         state='COMPLETED'
-    log_operation(session,'C','WorkOrder',order_id,'REVIEW_'+body.decision,actor_account_id=account.account_id,after_data=json.dumps({'review_evidence':body.review_evidence,'device_recovery_evidence':body.device_recovery_evidence},ensure_ascii=False))
+    log_operation(session,'C','WorkOrder',order_id,'REVIEW_'+body.decision,actor_account_id=account.account_id,after_data=json.dumps({'request_id':str(body.request_id),'submission_hash':body.submission_hash,'review_evidence':body.review_evidence,'device_recovery_evidence':body.device_recovery_evidence},ensure_ascii=False))
     session.commit()
     return {'work_order_id':str(order_id),'status':state,'is_idempotent':False}
