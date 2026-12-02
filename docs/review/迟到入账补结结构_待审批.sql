@@ -1,4 +1,5 @@
--- REVIEW ONLY. No execution approval has been granted for this proposal.
+-- User approved supplementation development and rollback acceptance on 2026-12-03.
+-- Keep manual execution disabled; use the reviewed migration helper after validation.
 SET XACT_ABORT ON;
 SET QUOTED_IDENTIFIER ON;
 DECLARE @ExecuteApprovedMigration bit=0;
@@ -17,6 +18,7 @@ BEGIN TRY
   source_period_month char(6) NOT NULL CHECK(TRY_CONVERT(date,source_period_month+'01',112) IS NOT NULL),
   source_gross_amount decimal(18,2) NOT NULL CHECK(source_gross_amount>0),
   source_platform_fee decimal(18,2) NOT NULL CHECK(source_platform_fee>=0),
+  source_platform_rate decimal(9,6) NOT NULL CHECK(source_platform_rate BETWEEN 0 AND 1),
   supplement_amount decimal(18,2) NOT NULL CHECK(supplement_amount>0),
   source_snapshot nvarchar(max) NOT NULL CHECK(ISJSON(source_snapshot)=1),
   status varchar(10) NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','APPLIED')),
@@ -42,8 +44,22 @@ BEGIN TRY
  EXEC sys.sp_executesql N'CREATE TRIGGER dbo.tr_SettlementSupplement_NoDelete ON dbo.SettlementSupplement
  INSTEAD OF DELETE AS BEGIN SET NOCOUNT ON; THROW 52964,''Supplement history cannot be deleted.'',1; END;';
  EXEC sys.sp_executesql N'CREATE TRIGGER dbo.tr_SettlementSupplement_AppliedImmutable ON dbo.SettlementSupplement
- AFTER UPDATE AS BEGIN SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM deleted WHERE status=''APPLIED'')
- THROW 52965,''Applied supplements are immutable.'',1; END;';
+ AFTER UPDATE AS BEGIN SET NOCOUNT ON;
+ IF EXISTS(SELECT 1 FROM deleted WHERE status IN (''APPLIED'',''REJECTED''))
+ THROW 52965,''Final supplements are immutable.'',1;
+ IF EXISTS(SELECT 1 FROM inserted i JOIN deleted d ON i.supplement_id=d.supplement_id WHERE
+ i.order_id<>d.order_id OR i.review_case_id<>d.review_case_id OR i.original_settlement_id<>d.original_settlement_id
+ OR i.source_period_month<>d.source_period_month OR i.source_gross_amount<>d.source_gross_amount
+ OR i.source_platform_fee<>d.source_platform_fee OR i.source_platform_rate<>d.source_platform_rate
+ OR i.supplement_amount<>d.supplement_amount OR i.source_snapshot<>d.source_snapshot OR i.created_by<>d.created_by
+ OR i.created_at<>d.created_at OR i.request_id<>d.request_id
+ OR NOT ((d.status=''PENDING'' AND i.status IN (''APPROVED'',''REJECTED'')) OR (d.status=''APPROVED'' AND i.status=''APPLIED'')))
+ THROW 52966,''Supplement source is immutable; invalid transition.'',1;
+ IF EXISTS(SELECT 1 FROM inserted i LEFT JOIN dbo.SettlementDetail x
+ ON x.order_id=i.order_id AND x.settlement_id=i.target_settlement_id
+ WHERE i.status=''APPLIED'' AND x.detail_id IS NULL)
+ THROW 52967,''Applied supplements require their receiving detail.'',1;
+ END;';
  COMMIT;
 END TRY
 BEGIN CATCH

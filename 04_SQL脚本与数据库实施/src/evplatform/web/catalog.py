@@ -73,6 +73,8 @@ _MENU_GROUPS = (
             {"key": "settlements", "label": "结算数据", "permission": "SETTLEMENT_VIEW", "actions": ("SETTLEMENT_GENERATE", "OPERATOR_CONFIRM_FOLLOW"), "path": "/settlements", "ready_scopes": {"R01": "ALL", "R03": "ASSIGNED"}},
             {"key": "settlement-approvals", "label": "结算差异审批", "permission": "SETTLEMENT_ADJUST_APPROVE", "path":"/settlement-differences", "ready_scopes":{"R01":"ALL"}, "actions": ("SETTLEMENT_CONFIRM",)},
             {"key": "differences", "label": "对账差异处理", "permission": "RECONCILIATION_HANDLE", "path":"/settlement-differences", "ready_scopes":{"R03":"ASSIGNED"}},
+            {"key":"late-orders-view","label":"迟到入账核对","permission":"SETTLEMENT_VIEW","roles":("R01",),"path":"/settlement-late-orders","ready_scopes":{"R01":"ALL"}},
+            {"key":"late-orders-handle","label":"迟到入账核对","permission":"RECONCILIATION_HANDLE","requires_scopes":{"SETTLEMENT_VIEW":"ASSIGNED"},"roles":("R03",),"path":"/settlement-late-orders","ready_scopes":{"R03":"ASSIGNED"}},
             {"key":"settlement-refunds-handle","label":"退款结算核对","permission":"RECONCILIATION_HANDLE","roles":("R03",),"path":"/settlement-refunds","ready_scopes":{"R03":"ASSIGNED"}},
             {"key":"settlement-refunds-review","label":"退款扣回审批","permission":"SETTLEMENT_ADJUST_APPROVE","roles":("R01",),"path":"/settlement-refunds","ready_scopes":{"R01":"ALL"}},
             {"key":"carryovers-handle","label":"退款跨期扣回","permission":"RECONCILIATION_HANDLE","roles":("R03",),"path":"/settlement-carryovers","ready_scopes":{"R03":"ASSIGNED"}},

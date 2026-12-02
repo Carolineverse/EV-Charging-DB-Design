@@ -53,7 +53,7 @@ onMounted(()=>load());watch(()=>route.params.id,()=>{section.value='orders';void
   <section v-if="data && !selected" class="panel summary-panel">
    <header class="summary-heading"><h2>{{data.summary.station_name}}</h2><el-tag :type="settlementStatus(data.summary.status).type">{{settlementStatus(data.summary.status).label}}</el-tag></header>
    <div class="review-facts"><p><span>运营商</span><strong>{{data.summary.operator_name}}</strong></p><p><span>结算单 / 账期</span><strong>#{{data.summary.settlement_id}} · {{month(data.summary.period_month)}}</strong></p></div>
-   <div class="amount-breakdown"><div v-for="[key,label] in [['gross_amount','结算基数'],['platform_fee','平台扣费'],['adjustment_amount','本单调整'],['carryover_amount','跨期调整']]" :key="key"><span>{{label}}</span><strong>¥ {{data.summary[key]}}</strong></div><div class="payable"><span>应结金额</span><strong>¥ {{data.summary.payable_amount}}</strong></div></div>
+   <div class="amount-breakdown"><div v-for="[key,label] in [['gross_amount','本期订单基数'],['platform_fee','平台扣费'],['adjustment_amount','本单调整'],['carryover_amount','跨期调整']]" :key="key"><span>{{label}}</span><strong>¥ {{data.summary[key]}}</strong></div><div v-if="Number(data.summary.supplement_count)>0"><span>迟到补结</span><strong>¥ {{data.summary.supplement_amount}}</strong></div><div class="payable"><span>应结金额</span><strong>¥ {{data.summary.payable_amount}}</strong></div></div>
   </section>
   <nav v-if="!selected" class="plan-steps" aria-label="结算核对内容"><button v-for="(item,index) in [{key:'orders',label:'订单核对'},{key:'differences',label:'对账差异'},{key:'carryovers',label:'跨期调整'}]" :key="item.key" :class="{active:section===item.key}" :aria-current="section===item.key?'page':undefined" :disabled="busy" @click="section=item.key as Section;load()"><b>{{index+1}}</b><span>{{item.label}}</span></button></nav>
   <section v-if="!selected" class="panel records-card">
@@ -61,6 +61,7 @@ onMounted(()=>load());watch(()=>route.params.id,()=>{section.value='orders';void
    <template v-if="data">
     <el-table :data="data.items" empty-text="暂无相关记录" class="records-table" stripe>
      <el-table-column v-for="[key,label] in columns[section]" :key="key" :label="label" :align="['energy_snapshot','electricity_base','service_base','minimum_adjustment','difference_amount','adjustment_amount'].includes(key)?'right':'left'" min-width="130" show-overflow-tooltip><template #default="{row}">{{format(row,key)}}</template></el-table-column>
+     <el-table-column v-if="section==='orders'&&Number(data.summary.supplement_count)>0" label="纳入方式" min-width="180"><template #default="{row}">{{row.supplement_id?`迟到补结 · ${month(row.source_period_month)}`:'本期订单'}}</template></el-table-column>
      <el-table-column v-if="section==='orders'" label="来源核对" min-width="150"><template #default="{row}"><el-tag :type="checks(row).length?'warning':'success'" size="small">{{checks(row).length?'需核实':'未发现变化'}}</el-tag></template></el-table-column>
      <el-table-column v-if="section==='orders'" label="操作" width="190" fixed="right"><template #default="{row}"><el-button type="primary" link @click="selected=row">查看对比 →</el-button><el-button v-if="auth.hasPermission('RECONCILIATION_HANDLE') && data.summary.status===0" type="primary" link @click="$router.push(`/service/settlement-differences/new?settlement_id=${data.summary.settlement_id}&order_id=${row.order_id}`)">登记差异</el-button></template></el-table-column>
     </el-table>
@@ -84,6 +85,7 @@ onMounted(()=>load());watch(()=>route.params.id,()=>{section.value='orders';void
 .plan-header h1{margin:0}
 .review-facts{background:#eaf2f8;border:1px solid #c3d5e2;padding:16px 20px}
 .review-facts span{color:#405a6b}
+.amount-breakdown{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
 .amount-breakdown>div{background:#f0f4f7;border:1px solid #cad7df;border-radius:9px;padding:16px}
 .amount-breakdown>.payable{background:#147d70;border-color:#147d70}
 .amount-breakdown>.payable span,.amount-breakdown>.payable strong{color:#fff}

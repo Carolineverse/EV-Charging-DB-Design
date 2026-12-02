@@ -15,6 +15,7 @@ from evplatform.web.dependencies import get_session
 from evplatform.web.service_access import staff_permission, values
 from evplatform.web.settlement_detail_routes import ACCESS
 from evplatform.web.settlement_generation_routes import lock
+from evplatform.web.settlement_income import detail_source
 
 router = APIRouter()
 CONFIRM = staff_permission('SETTLEMENT_CONFIRM', 'ALL', 'R01')
@@ -39,8 +40,10 @@ def inspect(session, settlement_id, account, write=False):
         raise HTTPException(403, '没有对应范围的结算查看权限')
     params = {'id': settlement_id, 'actor': account.account_id, 'all': int(expected == 'ALL')}
     hint = 'UPDLOCK,HOLDLOCK' if write else 'HOLDLOCK'
+    order_source=detail_source(session)
+    supplement_column='v.supplement_amount' if order_source=='dbo.v_SettlementOrderIncome' else 'CAST(0 AS decimal(28,2)) supplement_amount'
     header = session.execute(text(f'''SELECT s.*,v.station_name,v.operator_name,v.gross_amount,v.platform_fee,
-        v.carryover_amount,v.payable_amount FROM dbo.SettlementStatement s WITH({hint})
+        v.carryover_amount,v.payable_amount,{supplement_column} FROM dbo.SettlementStatement s WITH({hint})
         JOIN dbo.v_SettlementLedger v ON v.settlement_id=s.settlement_id
         WHERE s.settlement_id=:id AND (:all=1 OR s.assigned_account_id=:actor)'''), params).mappings().one_or_none()
     if header is None:
@@ -50,13 +53,13 @@ def inspect(session, settlement_id, account, write=False):
     session.execute(text(f'''SELECT o.order_id FROM dbo.ChargingOrder o WITH({hint})
         JOIN dbo.SettlementDetail d WITH(HOLDLOCK) ON d.order_id=o.order_id
         WHERE d.settlement_id=:id ORDER BY o.order_id'''), params).all()
-    orders = session.execute(text('''SELECT d.*,v.order_id source_order_id,v.station_id current_station,
+    orders = session.execute(text(f'''SELECT d.*,v.order_id source_order_id,v.station_id current_station,
         v.energy_kwh current_energy,v.electricity_base current_electricity,v.service_base current_service,
         v.minimum_adjustment current_minimum,v.ended_at current_end,v.settled_at current_settled,
         v.settlement_source current_source,v.eligibility_reason,v.eligibility_status,
         v.payment_amount,v.paid_amount,v.order_refund_amount,v.payment_refund_amount,
         v.successful_refund_amount,v.processing_refund_amount,v.enterprise_receipt_verified
-        FROM dbo.SettlementDetail d WITH(HOLDLOCK)
+        FROM {order_source} d
         LEFT JOIN dbo.v_OrderSettlementSource v WITH(HOLDLOCK) ON v.order_id=d.order_id
         WHERE d.settlement_id=:id ORDER BY d.order_id'''), params).mappings().all()
     differences = session.execute(text('SELECT * FROM dbo.ReconciliationDifference WITH(HOLDLOCK) WHERE settlement_id=:id ORDER BY difference_id'), params).mappings().all()
@@ -87,6 +90,14 @@ def inspect(session, settlement_id, account, write=False):
         block('NEGATIVE', '应结金额不能为负')
     if header['status'] == 0 and invoices:
         block('EARLY_INVOICE', '未确认账单已存在票据，需先核实历史记录')
+    supplements=[]
+    if session.execute(text("SELECT OBJECT_ID('dbo.SettlementSupplement','U')")).scalar_one() is not None:
+        supplements=session.execute(text("SELECT * FROM dbo.SettlementSupplement WITH(HOLDLOCK) WHERE target_settlement_id=:id AND status='APPLIED' ORDER BY supplement_id"),params).mappings().all()
+        from evplatform.web.settlement_supplement_routes import approval_proof
+        for supplement in supplements:
+            order=next((o for o in orders if o['order_id']==supplement['order_id']),None)
+            if order is None or not approval_proof(session,supplement) or supplement['supplement_amount']!=base_income(order,supplement['source_platform_rate']):
+                block('SUPPLEMENT_PROOF','补结明细与原收益、登记或独立审核依据不一致',supplement['order_id'])
     closed_total = sum((d['difference_amount'] for d in differences if d['status'] == 2), Decimal('0'))
     if header['adjustment_amount'] != closed_total:
         block('ADJUSTMENT_MISMATCH', '账单调整额与已审核差异合计不一致')
@@ -101,7 +112,7 @@ def inspect(session, settlement_id, account, write=False):
              ('ended_at_snapshot','current_end'), ('settled_at_snapshot','current_settled'), ('settlement_source','current_source')]
     for row in orders:
         oid = row['order_id']
-        income = base_income(row, header['platform_rate'])
+        income = base_income(row, row['platform_rate'])
         deducted = sum((-d['difference_amount'] for d in differences if d['order_id']==oid and d['difference_type']==4 and d['status']==2), Decimal('0'))
         if deducted < 0 or deducted > income:
             block('REFUND_LIMIT', '退款扣回超过本单原订单运营商收益或金额方向异常', oid)
@@ -140,7 +151,8 @@ def inspect(session, settlement_id, account, write=False):
         refund_items.append({**values(refund), 'handled': len(handled) == 1})
     facts = {'actor':account.account_id, 'header':dict(header), 'orders':[dict(r) for r in orders],
              'differences':[dict(r) for r in differences], 'refunds':[dict(r) for r in refunds],
-             'cases':[dict(r) for r in cases], 'carryovers':[dict(r) for r in carryovers], 'invoices':[dict(r) for r in invoices]}
+             'cases':[dict(r) for r in cases], 'carryovers':[dict(r) for r in carryovers], 'invoices':[dict(r) for r in invoices],
+             'supplements':[dict(p) for p in supplements]}
     summary = {**values(header), 'total_adjustment':str(header['adjustment_amount']+header['carryover_amount'])}
     return {'summary':summary, 'order_count':len(orders), 'pending_difference_count':sum(d['status'] in (0,1) for d in differences),
             'refunds':refund_items, 'blockers':blockers, 'review_hash':fingerprint(facts),

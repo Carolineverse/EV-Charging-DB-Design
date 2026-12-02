@@ -4,6 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import text
 from evplatform.web.dependencies import get_session, require_permission
+from evplatform.web.settlement_income import detail_source
 
 router=APIRouter()
 ACCESS=require_permission('SETTLEMENT_VIEW','ALL','ASSIGNED',roles=('R01','R03'))
@@ -28,9 +29,11 @@ def detail(settlement_id:int=Path(ge=1,le=9223372036854775807),
         WHERE s.settlement_id=:id AND (:all=1 OR s.assigned_account_id=:actor)'''),params).mappings().one_or_none()
     if header is None:raise HTTPException(404,'结算单不存在或不在获派范围内')
     if section=='orders':
+        order_source=detail_source(session)
+        supplement_columns='d.supplement_id,d.source_period_month,' if order_source=='dbo.v_SettlementOrderIncome' else 'NULL supplement_id,NULL source_period_month,'
         source='dbo.SettlementDetail d'
         predicate='d.settlement_id=:id'
-        query='''SELECT d.detail_id,d.order_id,d.ended_at_snapshot,d.settled_at_snapshot,d.energy_snapshot,
+        query=f'''SELECT {supplement_columns}d.detail_id,d.order_id,d.ended_at_snapshot,d.settled_at_snapshot,d.energy_snapshot,
           d.electricity_base,d.service_base,d.minimum_adjustment,d.settlement_source,d.refund_state_snapshot,
           v.order_id current_source_order_id,v.station_id current_station_id,v.energy_kwh current_energy,
           v.electricity_base current_electricity,v.service_base current_service,
@@ -38,7 +41,7 @@ def detail(settlement_id:int=Path(ge=1,le=9223372036854775807),
           v.successful_refund_amount,v.processing_refund_amount,v.refund_state_snapshot current_refund_state,
           v.ended_at current_ended_at,v.settled_at current_settled_at,v.settlement_source current_source,
           d.eligibility_checked_at
-          FROM dbo.SettlementDetail d LEFT JOIN dbo.v_OrderSettlementSource v ON v.order_id=d.order_id
+          FROM {order_source} d LEFT JOIN dbo.v_OrderSettlementSource v ON v.order_id=d.order_id
           WHERE d.settlement_id=:id ORDER BY d.detail_id'''
     elif section=='differences':
         source='dbo.ReconciliationDifference d';predicate='d.settlement_id=:id'

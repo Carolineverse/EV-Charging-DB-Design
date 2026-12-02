@@ -18,6 +18,14 @@ beforeEach(() => {
 })
 
 describe('application entry routing', () => {
+  it('denies late-order and supplement pages through an unrelated ledger menu', async () => {
+    auth.token='test-token';auth.user={role_code:'R03'}
+    auth.groups=[{group:'财务结算',items:[{path:'/service/settlements'}]}]
+    for(const path of ['/service/settlement-late-orders/1/2','/service/settlement-supplements/new','/service/settlement-supplements/example']){
+      await router.push(path)
+      expect(router.currentRoute.value.path).toBe('/403')
+    }
+  })
   it('recognizes refund reconciliation under its own granted menu', () => {
     for(const portal of ['admin','service']){
       const route=router.resolve(`/${portal}/settlement-refunds/1`)

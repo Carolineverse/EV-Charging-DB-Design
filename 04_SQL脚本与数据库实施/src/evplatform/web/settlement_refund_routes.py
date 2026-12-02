@@ -16,6 +16,7 @@ from evplatform.web.service_access import values
 from evplatform.web.settlement_difference_routes import REGISTER, REVIEW, reader, header
 from evplatform.web.settlement_confirmation_routes import base_income, fingerprint
 from evplatform.web.settlement_generation_routes import lock
+from evplatform.web.settlement_income import detail_source
 
 router = APIRouter()
 
@@ -53,8 +54,8 @@ def context(session, refund_id, account, write=False, *, _authorized_origin=None
     hint = 'UPDLOCK,HOLDLOCK' if write else 'HOLDLOCK'
     order = session.execute(text(f'''SELECT o.order_id,o.status,o.paid_amount,o.refund_amount,o.energy_kwh,
         o.opening_station_id,o.settled_at,d.energy_snapshot,d.electricity_base,d.service_base,d.minimum_adjustment,
-        d.ended_at_snapshot,d.settled_at_snapshot,s.platform_rate,o.end_time
-        FROM dbo.ChargingOrder o WITH({hint}) JOIN dbo.SettlementDetail d ON d.order_id=o.order_id
+        d.ended_at_snapshot,d.settled_at_snapshot,d.platform_rate,o.end_time
+        FROM dbo.ChargingOrder o WITH({hint}) JOIN {detail_source(session)} d ON d.order_id=o.order_id
         JOIN dbo.SettlementStatement s ON s.settlement_id=d.settlement_id
         WHERE o.order_id=:oid AND d.settlement_id=:sid'''),args).mappings().one()
     payments = session.execute(text('SELECT * FROM dbo.PaymentRecord WITH(HOLDLOCK) WHERE order_id=:oid ORDER BY payment_id'),args).mappings().all()

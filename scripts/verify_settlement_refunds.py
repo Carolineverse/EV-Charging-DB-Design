@@ -1,6 +1,5 @@
 """Refund settlement workflow acceptance. Every financial/test write rolls back."""
 import os
-import re
 from datetime import datetime,timedelta
 from decimal import Decimal as D
 from pathlib import Path
@@ -16,6 +15,7 @@ from evplatform.payments import record_payment,request_refund,complete_refund
 from evplatform.web.app import create_app
 from create_difference_acceptance_fixture import original_rows,assert_original_rows
 from verify_v4_pricing import fixture
+from apply_settlement_supplements import canonical,refund_guard_body
 
 
 def run():
@@ -27,10 +27,9 @@ def run():
         for name in ('usp_RegisterDifference','usp_CloseDifference','usp_CheckSettlementRefundAmount','usp_LockSettlementRefundOrder'):
             actual=c.execute(text('SELECT OBJECT_DEFINITION(OBJECT_ID(:name))'),{'name':'dbo.'+name}).scalar_one()
             expected='CREATE PROCEDURE dbo.'+name+sql.split('CREATE PROCEDURE dbo.'+name,1)[1].split('\nGO',1)[0]
-            def normalize(v):
-                v=v.replace('\r\n','\n');v=v[v.index('CREATE PROCEDURE'):]
-                return ''.join(re.sub(r'--[^\n]*','',v).split())
-            assert normalize(actual)==normalize(expected),'Installed procedure differs: '+name
+            if name=='usp_CheckSettlementRefundAmount' and c.execute(text("SELECT OBJECT_ID('dbo.v_SettlementOrderIncome','V')")).scalar_one() is not None:
+                expected=refund_guard_body(expected)
+            assert canonical(actual)==canonical(expected),'Installed procedure differs: '+name
         before=original_rows(c)
         accounts=dict(c.execute(text("SELECT username,account_id FROM dbo.SysAccount WHERE username IN ('demo_admin_r01','demo_settlement_r03','demo_engineer_r02','B_DEMO_USER01','B_DEMO_ENT01')")).all())
         c.rollback();tx=c.begin()
