@@ -97,6 +97,7 @@ _MENU_GROUPS = (
             {"key": "quotas", "label": "用车额度管理", "permission": "QUOTA_MANAGE", "path":"/quotas", "ready_scopes":{"R05":"ENTERPRISE"}},
             {"key": "fleet-orders", "label": "车队订单明细", "permission": "FLEET_ORDER_VIEW", "path": "/fleet-orders", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key": "monthly-bills", "label": "企业月结账单", "permission": "MONTHLY_BILL_VIEW", "actions": ("ENTERPRISE_BILL_CONFIRM", "ENTERPRISE_PAYMENT_SUBMIT"), "path": "/monthly-bills", "ready_scopes": {"R05": "ENTERPRISE"}},
+            {"key": "monthly-preview", "label": "月结核对预览", "permission": "MONTHLY_BILL_VIEW", "requires_scopes": {"FLEET_ORDER_VIEW": "ENTERPRISE"}, "roles": ("R05",), "path": "/monthly-preview", "ready_scopes": {"R05": "ENTERPRISE"}},
             {"key":"enterprise-receipt-review","label":"企业收款核验","permission":"ENTERPRISE_RECEIPT_REVIEW","path":"/enterprise-payment-submissions","ready_scopes":{"R01":"ALL"}},
             {"key":"enterprise-service-review","label":"企业申请审核","permission":"ENTERPRISE_SERVICE_REVIEW","path":"/enterprise-service-reviews","ready_scopes":{"R01":"ALL"}},
             {"key": "enterprise-services", "label": "企业服务申请", "permission": "CORPORATE_SETTLEMENT_APPLY", "actions": ("ENTERPRISE_PRICE_APPLY",), "any_permissions":("CORPORATE_SETTLEMENT_APPLY","ENTERPRISE_PRICE_APPLY"), "path":"/service-applications", "ready_scopes":{"R05":"ENTERPRISE"}},
@@ -131,6 +132,8 @@ def build_navigation(account: AccountContext) -> list[dict]:
                 continue
             permission = next((code for code in item.get("any_permissions", (item["permission"],)) if account.has_permission(code)), None)
             if permission is None:
+                continue
+            if any(account.scope_for(code) != required for code, required in item.get('requires_scopes', {}).items()):
                 continue
             scope = account.scope_for(permission)
             ready_scope = item.get("ready_scopes", {}).get(account.role_code)

@@ -1,4 +1,5 @@
 页面ID,页面名称,建议路由,当前路由,角色,权限说明,数据范围,查询API,写入API,实际数据对象,状态,测试,备注
+E_MONTHLY_PREVIEW,月结核对预览,/enterprise/monthly-preview,/enterprise/monthly-preview,R05,MONTHLY_BILL_VIEW与FLEET_ORDER_VIEW均须ENTERPRISE,本企业且逐一核对成员车辆归属,GET /api/enterprise/monthly-preview/options; GET /api/enterprise/monthly-preview,无,ChargingOrder;EnterpriseCardBinding;EnterpriseCard;FleetMember;Vehicle;EnterpriseQuota;BillingRuleVersion;OrderFeeDetail;EnterpriseSettlement;EnterpriseSettlementDetail,只读预览已启用,119后端通过66跳过；36前端及构建通过；真实SQL分类/分页/权限全回滚；浏览器月份分类及空态核验,旧PAID未入账需核实不计新应收；不生成账单不改订单；客服范围及生成回写后续接通
 P00,登录页,/login,/login,五角色,各卡片分别校验,SELF, GET /api/v1/auth/me,POST /api/v1/auth/login,SysAccount;SysRole;RolePermission;SysPermission,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
 P01,403 无权限页,/403,/403,五角色,各卡片分别校验,SELF,,,—,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
 P02,404 页面,/404,/404,五角色,各卡片分别校验,SELF,,,—,开发中,相关接口已验收，完整页面验收待补齐,开发中表示仅部分规格已接入；详细差异见对照记录
