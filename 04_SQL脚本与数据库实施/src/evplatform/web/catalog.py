@@ -76,6 +76,8 @@ _MENU_GROUPS = (
             {"key":"carryovers-review","label":"跨期核定审批","permission":"SETTLEMENT_ADJUST_APPROVE","roles":("R01",),"path":"/settlement-carryovers","ready_scopes":{"R01":"ALL"}},
             {"key": "invoices", "label": "运营商票据核对", "permission": "INVOICE_ISSUE", "actions": ("INVOICE_RED_FLUSH",), "roles": ("R03",), "path": "/settlement-invoices", "ready_scopes": {"R03": "ASSIGNED"}},
             {"key": "red-approvals", "label": "运营商票据查询", "permission": "INVOICE_RED_APPROVE", "roles": ("R01",), "path": "/settlement-invoices", "ready_scopes": {"R01": "ALL"}},
+            {"key": "personal-invoice-handle", "label": "个人发票办理", "permission": "PERSONAL_INVOICE_HANDLE", "path": "/personal-invoices", "roles": ("R03",), "ready_scopes": {"R03": "ASSIGNED"}},
+            {"key": "personal-invoice-assign", "label": "个人发票分派", "permission": "ASSIGNMENT_MANAGE", "path": "/personal-invoice-assignments", "roles": ("R01",), "ready_scopes": {"R01": "ALL"}},
         ),
     },
     {
@@ -84,7 +86,7 @@ _MENU_GROUPS = (
             {"key":"fleet-invitations-self","label":"车队邀请","permission":"FLEET_INVITATION_VIEW","actions":("FLEET_INVITATION_RESPOND",),"path":"/fleet-invitations","ready_scopes":{"R04":"SELF"}},
             {"key": "vehicles", "label": "我的车辆", "permission": "VEHICLE_MANAGE_SELF"},
             {"key": "wallet", "label": "账户余额", "permission": "BALANCE_VIEW", "actions": ("WALLET_RECHARGE",), "path": "/wallet", "ready_scopes": {"R04": "SELF"}},
-            {"key": "personal-invoice-apply", "label": "个人发票申请", "permission": "INVOICE_APPLY"},
+            {"key": "personal-invoice-apply", "label": "发票服务", "permission": "INVOICE_APPLY", "path": "/personal-invoices", "roles": ("R04",), "ready_scopes": {"R04": "SELF"}},
         ),
     },
     {
@@ -104,7 +106,6 @@ _MENU_GROUPS = (
             {"key": "enterprise-bill-handle", "label": "企业月结办理", "permission": "ENTERPRISE_BILL_HANDLE", "path": "/monthly-preview", "ready_scopes": {"R03": "ASSIGNED"}, "roles": ("R03",)},
             {"key": "enterprise-bill-assign", "label": "企业月结分派", "permission": "ASSIGNMENT_MANAGE", "path": "/enterprise-bill-assignments", "ready_scopes": {"R01": "ALL"}, "roles": ("R01",)},
             {"key": "invoice-appeals", "label": "个人发票申诉", "permission": "INVOICE_APPEAL_HANDLE"},
-            {"key": "personal-invoice-handle", "label": "个人发票办理", "permission": "PERSONAL_INVOICE_HANDLE"},
         ),
     },
     {

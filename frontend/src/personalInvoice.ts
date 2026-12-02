@@ -1,0 +1,6 @@
+export const personalInvoiceStates:Record<string,string>={PENDING:'待受理',PROCESSING:'处理中',ISSUED:'已开票记录',REJECTED:'已拒绝',CANCELLED:'已取消'}
+export const personalInvoiceEvents:Record<string,string>={WEB_P_INVOICE_ASSIGN:'分派办理专员',WEB_P_INVOICE_PROCESS:'受理申请',WEB_P_INVOICE_REJECT:'拒绝申请'}
+export type InvoiceApplication={invoice_application_id:string;order_id:string;invoice_amount:string;status:string;applied_at:string;updated_at?:string;invoice_title?:string;recipient_email?:string;reject_reason?:string|null;invoice_number?:string|null;issued_at?:string|null}
+export type InvoiceOrder={order_id:string;station_name:string;end_time:string|null;status:string;invoice_application_id:string|null;net_amount:string|null;can_apply:boolean;reason:string;eligibility_hash:string}
+export type InvoicePage<T>={items:T[];total:number;page:number;enabled:boolean}
+export type InvoiceDetail={application:InvoiceApplication;application_hash:string;handling_hash?:string;current_net_amount?:string|null;problem?:string|null;can_process?:boolean;can_reject?:boolean;enabled:boolean;events?:{action_code:string;occurred_at:string}[];assignments?:{case_assignment_id:string;staff_name:string;effective_from:string;effective_to:string|null}[]}
