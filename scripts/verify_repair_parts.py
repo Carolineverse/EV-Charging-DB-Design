@@ -11,7 +11,7 @@ from evplatform.web.app import create_app
 from create_difference_acceptance_fixture import original_rows,assert_original_rows
 
 
-def run():
+def run(browser=False):
     os.environ['EV_STRUCTURED_PARTS_ENABLED']='1';engine=create_engine_from_env()
     with engine.connect() as c:
         assert c.execute(text('SELECT DB_NAME()')).scalar_one()=='EV_WEB_TEST'
@@ -28,10 +28,25 @@ def run():
                 c.execute(text('''INSERT dbo.StaffStationAssignment(staff_id,station_id,effective_from)
                     SELECT :staff,:station,DATEADD(day,-1,SYSDATETIME()) WHERE NOT EXISTS(SELECT 1 FROM dbo.StaffStationAssignment
                     WHERE staff_id=:staff AND station_id=:station AND effective_from<=SYSDATETIME() AND (effective_to IS NULL OR effective_to>SYSDATETIME()))'''),{'staff':staff,'station':alarm.station_id})
-                c.execute(text("UPDATE dbo.Alarm SET status='PROCESSING' WHERE alarm_id=:id"),{'id':alarm.alarm_id})
+                if browser:
+                    from types import SimpleNamespace
+                    pile='RP'+uuid4().hex[:18]
+                    c.execute(text('''INSERT dbo.ChargingPile(pile_id,station_id,device_model,rated_power_kw,communication_protocol,commissioned_date,warranty_end_date,status)
+                        VALUES(:pile,:station,N'独立回滚验收设备',60,N'LOCAL','20260101','20300101','FAULT')'''),{'pile':pile,'station':alarm.station_id})
+                    aid=c.execute(text('''INSERT dbo.Alarm(pile_id,alarm_code,alarm_level,alarm_description,alarm_source,occurred_at,status)
+                        OUTPUT inserted.alarm_id SELECT :pile,alarm_code,alarm_level,N'备件页面回滚验收','MANUAL_ENTRY',DATEADD(hour,-1,SYSDATETIME()),'PROCESSING'
+                        FROM dbo.Alarm WHERE alarm_id=:id'''),{'pile':pile,'id':alarm.alarm_id}).scalar_one()
+                    alarm=SimpleNamespace(alarm_id=aid,station_id=alarm.station_id)
+                else:c.execute(text("UPDATE dbo.Alarm SET status='PROCESSING' WHERE alarm_id=:id"),{'id':alarm.alarm_id})
                 order=c.execute(text('''INSERT dbo.WorkOrder(alarm_id,engineer_staff_id,assigned_at,accepted_at,arrival_at,accept_deadline,status)
                     OUTPUT inserted.work_order_id VALUES(:alarm,:staff,DATEADD(minute,-30,SYSDATETIME()),DATEADD(minute,-20,SYSDATETIME()),DATEADD(minute,-10,SYSDATETIME()),DATEADD(hour,1,SYSDATETIME()),'PROCESSING')'''),{'alarm':alarm.alarm_id,'staff':staff}).scalar_one()
                 url=f'/workorders/{order}';now=call('GET',url)['server_time']
+                if browser:
+                    from rollback_browser import serve
+                    browser_app=create_app(session_factory=lambda:Session(bind=c,join_transaction_mode='create_savepoint'))
+                    print(f'BROWSER /engineer/workorders/{order}',flush=True)
+                    serve(browser_app,'repair-parts')
+                    return
                 body={'request_id':str(uuid4()),'result':'核对接线并更换损坏部件，现场复测待独立核验','parts':[
                     {'name':'接触器','specification':'测试型号A','quantity':1,'reason':'触点损坏','replaced_at':now},
                     {'name':'保险丝','specification':'测试规格B','quantity':2,'reason':'熔断更换','replaced_at':now}]}
@@ -74,4 +89,6 @@ def run():
     engine.dispose()
 
 
-if __name__=='__main__':run()
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser();parser.add_argument('--browser',action='store_true');args=parser.parse_args();run(args.browser)
