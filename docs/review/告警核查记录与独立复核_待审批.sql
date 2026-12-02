@@ -1,4 +1,6 @@
-/* REVIEW ONLY: user approved preparation, NOT execution or authorization.
+/* Disabled review copy retained after explicit user execution approval.
+   Applied to EV_WEB_TEST on 2026-12-02 after a complete rollback rehearsal.
+   Original rows preserved; new objects/grant verified. Do not execute again.
    Target: EV_WEB_TEST. Not included in install_all.sql or start-web.ps1.
    No historic alarm/feedback/device row is updated by this script.
    The APIs described below are NOT enabled by creating these tables.

@@ -36,6 +36,8 @@ _MENU_GROUPS = (
     {
         "group": "设备运维",
         "items": (
+            {"key":"alarm-checks","label":"报障核查","permission":"ALARM_HANDLE","roles":("R02",),"path":"/alarm-checks","ready_scopes":{"R02":"ASSIGNED"}},
+            {"key":"alarm-check-reviews","label":"核查复核","permission":"ALARM_VERIFICATION_REVIEW","roles":("R01",),"path":"/alarm-check-reviews","ready_scopes":{"R01":"ALL"}},
             {"key": "monitoring", "label": "设备运行数据", "permission": "MONITORING_VIEW"},
             {"key": "alarms", "label": "待处理告警", "permission": "ALARM_VIEW", "actions": ("ALARM_HANDLE", "ALARM_CREATE_MANUAL", "WORKORDER_DISPATCH"), "path": "/alarms", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED", "R03": "ASSIGNED"}},
             {"key": "workorders", "label": "维修工单", "permission": "WORKORDER_VIEW", "actions": ("WORKORDER_ACCEPT", "WORKORDER_UPDATE", "WORKORDER_URGE", "WORKORDER_REASSIGN", "WORKORDER_REVIEW"), "path": "/workorders", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},

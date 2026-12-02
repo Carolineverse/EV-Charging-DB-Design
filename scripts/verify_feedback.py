@@ -16,6 +16,8 @@ from create_difference_acceptance_fixture import original_rows, assert_original_
 
 def run(browser=False):
     os.environ['EV_CUSTOMER_FEEDBACK_ENABLED'] = '1'
+    os.environ['EV_MANUAL_FEEDBACK_ALARMS_ENABLED'] = '1'
+    os.environ['EV_ALARM_CHECKS_ENABLED'] = '1'
     engine = create_engine_from_env()
     with engine.connect() as c:
         assert c.execute(text('SELECT DB_NAME()')).scalar_one() == 'EV_WEB_TEST'
@@ -71,6 +73,12 @@ def run(browser=False):
             app = create_app(session_factory=lambda: Session(bind=c, join_transaction_mode='create_savepoint'))
             if browser:
                 from rollback_browser import serve
+                browser_alarm=new_alarm('PENDING_VERIFY')
+                browser_feedback=c.execute(text('''INSERT dbo.CustomerFeedback(user_id,feedback_type,station_id,pile_id,gun_id,content,status,assigned_staff_id)
+                    OUTPUT inserted.feedback_id VALUES(:user,'FAULT_REPORT',:station,:pile,:gun,N'回滚验收：插枪后未能启动，请核实设备','PROCESSING',:staff)'''),
+                    {'user':user,'station':station,'pile':pile,'gun':gun,'staff':staff}).scalar_one()
+                c.execute(text('INSERT dbo.FeedbackAlarm(feedback_id,alarm_id) VALUES(:feedback,:alarm)'),{'feedback':browser_feedback,'alarm':browser_alarm})
+                print('BROWSER verification alarm',browser_alarm,'feedback',browser_feedback,flush=True)
                 print('BROWSER order', good, 'station', station, 'pile', pile, 'alarm', alarm_id, 'work', work_id, flush=True)
                 serve(app, 'feedback')
                 tx.rollback()
@@ -193,6 +201,80 @@ def run(browser=False):
                 call('post', f'/service/feedback/{fault}/reply', service, json=reply_body(fault))
                 assert call('get', '/feedback/'+fault, own)['feedback']['status'] == 'CLOSED'
                 print('PASS report without order, hierarchy, alarm linking, all-alarm recovery evidence and real independent work-order review')
+
+                # Approved manual registration: only NEW dictionary rows/assets in the rollback fixture.
+                for blocked_flag in (0, 1):
+                    code_name='FC'+uuid4().hex[:15]
+                    c.execute(text('''INSERT dbo.AlarmCodeDict(alarm_code,alarm_name,target_type,default_level,status,blocks_new_order,recovery_rule_description)
+                        SELECT TOP(1) :code,N'回滚验收核查类别','BOTH',alarm_level,'ACTIVE',:blocked,N'独立检查和复核依据' FROM dbo.AlarmLevelPolicy'''), {'code':code_name,'blocked':blocked_flag})
+                    manual_feedback=call('post','/feedback',own,json=payload('FAULT_REPORT',station_id=station,pile_id=pile,gun_id=gun))['feedback_id']
+                    assign(manual_feedback);receive(manual_feedback)
+                    options=call('get',f'/service/feedback/{manual_feedback}/manual-alarm-options',service)
+                    definition=next(x for x in options['items'] if x['alarm_code']==code_name)
+                    manual_body=dict(request_id=str(uuid4()),feedback_hash=staff_detail(manual_feedback)['feedback_hash'],alarm_code=code_name,
+                        definition_hash=definition['definition_hash'],description='回滚验收：核实用户所述设备表现',reason='已核对桩枪编号和反馈现象')
+                    route=f'/service/feedback/{manual_feedback}/manual-alarm'
+                    call('post',route,other_service,404,json=manual_body)
+                    call('post',route,service,409,json={**manual_body,'definition_hash':'0'*64})
+                    with patch('evplatform.web.feedback_routes.log_operation',side_effect=RuntimeError('audit failure')):
+                        call('post',route,service,500,json=manual_body)
+                    assert not c.execute(text('SELECT 1 FROM dbo.Alarm WHERE alarm_code=:code'),{'code':code_name}).first()
+                    result=call('post',route,service,json=manual_body)
+                    assert result['blocks_new_order']==bool(blocked_flag)
+                    assert call('post',route,service,json=manual_body)['is_idempotent']
+                    call('post',route,service,409,json={**manual_body,'request_id':str(uuid4())})
+                    stored=c.execute(text('SELECT status,alarm_source,recovered_at FROM dbo.Alarm WHERE alarm_id=:id'),{'id':result['alarm_id']}).mappings().one()
+                    assert stored['status']=='PENDING_VERIFY' and stored['alarm_source']=='MANUAL_ENTRY' and stored['recovered_at'] is None
+                    assert c.execute(text('SELECT status FROM dbo.ChargingGun WHERE gun_id=:id'),{'id':gun}).scalar_one()=='IDLE'
+                    assert c.execute(text('SELECT status FROM dbo.ChargingOrder WHERE order_id=:id'),{'id':unfinished}).scalar_one()=='CHARGING'
+                    check_path=f"/engineer/alarm-checks/{result['alarm_id']}"
+                    engineer_h=h('demo_engineer_r02')
+                    current=call('get',check_path,engineer_h)
+                    inspection=dict(request_id=str(uuid4()),alarm_hash=current['alarm_hash'],checked_at=current['server_time'],
+                        conclusion='NO_FAULT' if not blocked_flag else 'CONFIRMED_FAULT',inspection_evidence='现场接线、枪头和接地检查结果已记录',function_test_evidence='带载启动停止功能测试通过')
+                    with patch('evplatform.web.alarm_check_routes.log_operation',side_effect=RuntimeError('audit failure')):
+                        call('post',check_path,engineer_h,500,json=inspection)
+                    assert not c.execute(text('SELECT 1 FROM dbo.AlarmVerification WHERE alarm_id=:id'),{'id':result['alarm_id']}).first()
+                    record=call('post',check_path,engineer_h,json=inspection)
+                    assert call('post',check_path,engineer_h,json=inspection)['is_idempotent']
+                    if not blocked_flag:
+                        call('post',check_path,engineer_h,409,json={**inspection,'request_id':str(uuid4())})
+                        review_path='/admin/alarm-checks/'+record['verification_id']
+                        review=call('get',review_path,admin)
+                        review_body=dict(request_id=str(uuid4()),review_hash=review['review_hash'],decision='RETURNED',review_opinion='请补充复测过程')
+                        call('post',review_path,admin,json=review_body)
+                        updated=call('get',check_path,engineer_h)
+                        assert updated['can_submit']
+                        record=call('post',check_path,engineer_h,json={**inspection,'request_id':str(uuid4()),'checked_at':updated['server_time'],'inspection_evidence':'补充复测：接线及负载测试均无异常'})
+                        review_path='/admin/alarm-checks/'+record['verification_id']
+                        review=call('get',review_path,admin)
+                        review_body=dict(request_id=str(uuid4()),review_hash=review['review_hash'],decision='APPROVED',review_opinion='已核对独立检查与功能测试依据，确认未发现故障')
+                        with patch('evplatform.web.alarm_check_routes.log_operation',side_effect=RuntimeError('audit failure')):
+                            call('post',review_path,admin,500,json=review_body)
+                        assert c.execute(text('SELECT status FROM dbo.Alarm WHERE alarm_id=:id'),{'id':result['alarm_id']}).scalar_one()=='PENDING_VERIFY'
+                        call('post',review_path,admin,json=review_body)
+                        assert call('post',review_path,admin,json=review_body)['is_idempotent']
+                        assert staff_detail(manual_feedback)['can_reply'],staff_detail(manual_feedback)
+                        c.execute(text("UPDATE dbo.AlarmCodeDict SET recovery_rule_description=N'变更后的核查条件' WHERE alarm_code=:code"),{'code':code_name})
+                        assert not staff_detail(manual_feedback)['can_reply']
+                        c.execute(text("UPDATE dbo.AlarmCodeDict SET recovery_rule_description=N'独立检查和复核依据' WHERE alarm_code=:code"),{'code':code_name})
+                        assert staff_detail(manual_feedback)['can_reply']
+                        call('post',f'/service/feedback/{manual_feedback}/reply',service,json=reply_body(manual_feedback))
+                    else:
+                        assert c.execute(text('SELECT status FROM dbo.Alarm WHERE alarm_id=:id'),{'id':result['alarm_id']}).scalar_one()=='PENDING'
+                print('PASS manual registration, blocking/nonblocking categories, default severity, duplicate prevention and atomic rollback; no auto-stop/status rewrite')
+                engineer_h=h('demo_engineer_r02')
+                checks=call('get','/engineer/alarm-checks',engineer_h)
+                assert checks['write_enabled'] is True
+                check_detail=call('get',f"/engineer/alarm-checks/{result['alarm_id']}",engineer_h)
+                assert check_detail['alarm']['pile_id']==pile and check_detail['write_enabled']
+                assert 'feedback' not in check_detail and 'user_id' not in check_detail['alarm']
+                for role in ('demo_admin_r01','demo_settlement_r03','B_DEMO_USER01','B_DEMO_ENT01'):
+                    call('get','/engineer/alarm-checks',h(role),403)
+                c.execute(text('UPDATE dbo.StaffStationAssignment SET effective_to=:end WHERE staff_id=:staff AND station_id=:station'),
+                    {'end':now-timedelta(seconds=1),'staff':engineer,'station':station})
+                call('get',f"/engineer/alarm-checks/{result['alarm_id']}",engineer_h,404)
+                print('PASS engineer verification queue and detail, exact role/permission scope, expired station access and no unapproved writes')
 
                 # No status-only bypass, and another unresolved linked alarm blocks closure.
                 blocked = call('post', '/feedback', own, json=payload('FAULT_REPORT', station_id=station, pile_id=pile))['feedback_id']

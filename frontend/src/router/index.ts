@@ -26,6 +26,8 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'alarm-checks',component:()=>import('../views/AlarmCheckView.vue'),meta:{title:'报障核查'}},
+        {path:'alarm-check-reviews',component:()=>import('../views/AlarmCheckReviewView.vue'),meta:{title:'核查复核'}},
         {path:'feedback',component:()=>import('../views/FeedbackView.vue'),meta:{title:'服务反馈'}},
         {path:'feedback-assignments',component:()=>import('../views/FeedbackDeskView.vue'),meta:{title:'反馈分派'}},
         {path:'personal-invoices',component:()=>import('../views/PersonalInvoiceView.vue'),meta:{title:'个人发票服务'}},

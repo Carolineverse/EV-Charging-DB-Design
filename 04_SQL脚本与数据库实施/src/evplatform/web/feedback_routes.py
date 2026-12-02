@@ -109,6 +109,14 @@ class Reply(Checked):
     _reply = field_validator('reply_content')(Submission.nonempty.__func__)
 
 
+class ManualAlarm(Checked):
+    alarm_code: str = Field(min_length=1, max_length=20)
+    definition_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    description: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=1, max_length=500)
+    _text = field_validator('description', 'reason')(Submission.nonempty.__func__)
+
+
 def receipt(session, account, action, body, target):
     lock(session, 'feedback-request:' + action + ':' + str(body.request_id))
     prior = session.execute(text('''SELECT actor_account_id,after_data FROM dbo.OperationLog WITH(READPAST,ROWLOCK)
@@ -331,10 +339,31 @@ def evidence(session, row, account, write=False):
             FROM dbo.WorkOrder w WITH(HOLDLOCK) OUTER APPLY(SELECT TOP(1) * FROM dbo.WorkOrderReview rr WITH(HOLDLOCK)
               WHERE rr.work_order_id=w.work_order_id ORDER BY rr.review_id DESC) r
             WHERE w.alarm_id=:id ORDER BY w.work_order_id DESC'''), {'id': alarm['alarm_id']}).mappings().one_or_none()
+        verification = None
+        if alarm['status']=='CLOSED_UNCONFIRMED' and os.getenv('EV_ALARM_CHECKS_ENABLED')=='1' and session.execute(text("SELECT OBJECT_ID('dbo.AlarmVerificationReview','U')")).scalar_one() is not None:
+            verification = session.execute(text('''SELECT TOP(1) v.*,r.decision,r.review_opinion,r.reviewed_at,r.closure_confirmed_at,r.reviewer_account_id
+                FROM dbo.AlarmVerification v WITH(HOLDLOCK) LEFT JOIN dbo.AlarmVerificationReview r WITH(HOLDLOCK) ON r.verification_id=v.verification_id
+                WHERE v.alarm_id=:id ORDER BY v.verification_id DESC'''),{'id':alarm['alarm_id']}).mappings().one_or_none()
         issue = recovery_problem(alarm, work, now)
+        if verification:
+            v=verification
+            closed=v['closure_confirmed_at']
+            valid=(v['conclusion']=='NO_FAULT' and v['decision']=='APPROVED' and closed is not None and closed==v['reviewed_at']==alarm['updated_at']
+                and alarm['recovered_at'] is None and alarm['occurred_at']<=v['checked_at']<=v['created_at']<=closed<=now
+                and v['checker_account_id']!=v['reviewer_account_id'] and v['inspection_evidence'].strip()
+                and (v['function_test_evidence'] or '').strip() and (v['review_opinion'] or '').strip())
+            active=session.execute(text("SELECT COUNT(*) FROM dbo.WorkOrder WITH(HOLDLOCK) WHERE alarm_id=:id AND status IN ('PENDING_ACCEPT','PENDING_ARRIVAL','PROCESSING','PENDING_REVIEW')"),{'id':alarm['alarm_id']}).scalar_one()
+            proof=session.execute(text("""SELECT after_data FROM dbo.OperationLog WITH(HOLDLOCK) WHERE action_code='WEB_ALARM_CHECK_REVIEW'
+                AND JSON_VALUE(after_data,'$.result.verification_id')=:id AND JSON_VALUE(after_data,'$.result.decision')='APPROVED'"""),{'id':str(v['verification_id'])}).scalar_one_or_none()
+            definition=session.execute(text('SELECT * FROM dbo.AlarmCodeDict WITH(HOLDLOCK) WHERE alarm_code=:code'),{'code':alarm['alarm_code']}).mappings().one()
+            proof_result=json.loads(proof)['result'] if proof else {}
+            valid=valid and proof_result.get('closed_alarm_hash')==digest(dict(alarm)) and proof_result.get('definition_hash')==digest(dict(definition))
+            if valid and not active:issue=None
+            else:issue='核查关闭记录、独立复核或告警状态需要重新核实'
         problem = problem or issue
-        items.append({**values({k: alarm[k] for k in ('alarm_id', 'status', 'occurred_at', 'recovered_at')}), 'problem': issue})
-        facts.append({'link': dict(link), 'alarm': dict(alarm), 'work': dict(work) if work else None})
+        items.append({**values({k: alarm[k] for k in ('alarm_id', 'status', 'occurred_at', 'recovered_at')}), 'problem': issue,
+            'resolution': 'NO_FAULT' if not issue and alarm['status']=='CLOSED_UNCONFIRMED' else 'RECOVERED' if not issue else None})
+        facts.append({'link': dict(link), 'alarm': dict(alarm), 'work': dict(work) if work else None,'verification':dict(verification) if verification else None})
     return items, problem, digest({'feedback': row, 'evidence': facts})
 
 
@@ -343,7 +372,7 @@ def detail(session, key, account):
     public = {k: v for k, v in row.items() if k not in ('user_id', 'assigned_staff_id')}
     events = session.execute(text("SELECT action_code,occurred_at FROM dbo.OperationLog WHERE object_type='CustomerFeedback' AND object_id=:id AND action_code LIKE 'WEB_FEEDBACK_%' ORDER BY log_id"), {'id': str(key)}).mappings().all()
     # Linking is an internal check; owners receive status/final reply, not alarm data.
-    result = {'feedback': values(public), 'problem': history_problem(row), 'events': [values(e) for e in events if account.role_code != 'R04' or e['action_code'] != 'WEB_FEEDBACK_LINK'], 'enabled': enabled(session)}
+    result = {'feedback': values(public), 'problem': history_problem(row), 'events': [values(e) for e in events if account.role_code != 'R04' or e['action_code'] not in ('WEB_FEEDBACK_LINK','WEB_FEEDBACK_MANUAL_ALARM')], 'enabled': enabled(session)}
     if account.role_code == 'R03':
         alarms, problem, token = evidence(session, row, account)
         result.update(feedback_hash=digest(row), evidence_hash=token, alarms=alarms, problem=problem,
@@ -476,3 +505,61 @@ def reply(key: int, body: Reply, account=Depends(HANDLE), session=Depends(get_se
             raise HTTPException(409, '告警或复核依据已变化，请刷新后重新核对')
         session.execute(text("UPDATE dbo.CustomerFeedback SET reply_content=:reply,replied_at=SYSDATETIME(),closed_at=SYSDATETIME(),status='CLOSED' WHERE feedback_id=:id"), {'reply': body.reply_content, 'id': key})
         return finish(session, account, 'WEB_FEEDBACK_REPLY', body, key, {'feedback_id': str(key), 'status': 'CLOSED'}, {'evidence_hash': token})
+
+
+@router.get('/service/feedback/{key}/manual-alarm-options')
+def manual_options(key: int, account=Depends(HANDLE), session=Depends(get_session)):
+    row = record(session, key, account)
+    if account.scope_for('ALARM_CREATE_MANUAL') != 'ASSIGNED' or not active_station(session, account, row['station_id']):
+        raise HTTPException(403, '需要人工告警登记权限及该场站有效分配')
+    if not row['pile_id'] or row['feedback_type'] == 'REVIEW':
+        raise HTTPException(409, '当前反馈未定位设备或不是报障投诉')
+    items = session.execute(text('''SELECT d.* FROM dbo.AlarmCodeDict d JOIN dbo.AlarmLevelPolicy p ON p.alarm_level=d.default_level
+        WHERE d.status='ACTIVE' AND (:gun IS NOT NULL OR d.target_type<>'GUN') ORDER BY d.alarm_code'''), {'gun': row['gun_id']}).mappings().all()
+    return {'items': [{**values(r), 'definition_hash': digest(dict(r))} for r in items], 'enabled': enabled(session) and os.getenv('EV_MANUAL_FEEDBACK_ALARMS_ENABLED') == '1'}
+
+
+@router.post('/service/feedback/{key}/manual-alarm')
+def create_manual_alarm(key: int, body: ManualAlarm, account=Depends(HANDLE), session=Depends(get_session)):
+    with writing(session):
+        if os.getenv('EV_MANUAL_FEEDBACK_ALARMS_ENABLED') != '1':
+            raise HTTPException(503, '人工告警登记尚未启用')
+        if account.scope_for('ALARM_CREATE_MANUAL') != 'ASSIGNED':
+            raise HTTPException(403, '没有人工告警登记权限')
+        prior = receipt(session, account, 'WEB_FEEDBACK_MANUAL_ALARM', body, key)
+        initial = record(session, key, account)
+        if prior:
+            return prior
+        # Same device-before-alarm locking order as charging and repair review.
+        if not initial['pile_id']:
+            raise HTTPException(409, '请先核实反馈设备')
+        session.execute(text('SELECT gun_id FROM dbo.ChargingGun WITH(UPDLOCK,HOLDLOCK) WHERE pile_id=:pile ORDER BY gun_id'), {'pile': initial['pile_id']}).all()
+        pile = session.execute(text('SELECT station_id FROM dbo.ChargingPile WITH(UPDLOCK,HOLDLOCK) WHERE pile_id=:pile'), {'pile': initial['pile_id']}).scalar_one()
+        row = record(session, key, account, True)
+        check(row, body)
+        if row['status'] != 'PROCESSING' or row['feedback_type'] == 'REVIEW' or history_problem(row):
+            raise HTTPException(409, '仅为处理中且记录完整的设备报障或投诉登记告警')
+        if row['station_id'] != pile or not active_station(session, account, pile):
+            raise HTTPException(409, '设备归属或场站分配已变化，请重新核实')
+        if row['gun_id'] and not session.execute(text('SELECT 1 FROM dbo.ChargingGun WHERE gun_id=:gun AND pile_id=:pile'), {'gun': row['gun_id'], 'pile': row['pile_id']}).first():
+            raise HTTPException(409, '反馈枪桩归属需要核实')
+        code = session.execute(text('''SELECT d.* FROM dbo.AlarmCodeDict d WITH(HOLDLOCK)
+            JOIN dbo.AlarmLevelPolicy p WITH(HOLDLOCK) ON p.alarm_level=d.default_level
+            WHERE d.alarm_code=:code AND d.status='ACTIVE' '''), {'code': body.alarm_code}).mappings().one_or_none()
+        if not code or code['target_type'] == 'GUN' and not row['gun_id']:
+            raise HTTPException(409, '请选择与反馈设备层级匹配的有效告警类别')
+        if digest(dict(code)) != body.definition_hash:
+            raise HTTPException(409, '告警类别或阻断配置已变化，请重新核对')
+        gun = None if code['target_type'] == 'PILE' else row['gun_id']
+        existing = session.execute(text('''SELECT TOP(1) alarm_id FROM dbo.Alarm WITH(UPDLOCK,HOLDLOCK)
+            WHERE pile_id=:pile AND alarm_code=:code AND status NOT IN ('RECOVERED','CLOSED_UNCONFIRMED')
+            AND (gun_id IS NULL OR :gun IS NULL OR gun_id=:gun)'''), {'pile': row['pile_id'], 'gun': gun, 'code': body.alarm_code}).scalar_one_or_none()
+        if existing is not None:
+            raise HTTPException(409, '已有相同类别的未关闭告警，请核实并使用关联告警入口')
+        alarm = session.execute(text('''INSERT dbo.Alarm(pile_id,gun_id,alarm_code,alarm_level,alarm_description,alarm_source,occurred_at,status)
+            OUTPUT inserted.alarm_id VALUES(:pile,:gun,:code,:level,:description,'MANUAL_ENTRY',SYSDATETIME(),'PENDING_VERIFY')'''),
+            {'pile': row['pile_id'], 'gun': gun, 'code': body.alarm_code, 'level': code['default_level'], 'description': body.description}).scalar_one()
+        session.execute(text('INSERT dbo.FeedbackAlarm(feedback_id,alarm_id) VALUES(:feedback,:alarm)'), {'feedback': key, 'alarm': alarm})
+        return finish(session, account, 'WEB_FEEDBACK_MANUAL_ALARM', body, key,
+            {'feedback_id': str(key), 'alarm_id': str(alarm), 'status': row['status'], 'blocks_new_order': bool(code['blocks_new_order'])},
+            {'reason': body.reason, 'alarm_source': 'MANUAL_ENTRY', 'alarm_status': 'PENDING_VERIFY', 'occurred_at_basis': 'registration_time'})
