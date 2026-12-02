@@ -28,6 +28,7 @@ from evplatform.web.maintenance_routes import router as maintenance_router
 from evplatform.web.settlement_detail_routes import router as settlement_detail_router
 from evplatform.web.settlement_preview_routes import router as settlement_preview_router
 from evplatform.web.settlement_generation_routes import router as settlement_generation_router
+from evplatform.web.settlement_difference_routes import router as settlement_difference_router
 
 
 def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) -> FastAPI:
@@ -54,6 +55,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
         app.include_router(settlement_detail_router, prefix=prefix)
         app.include_router(settlement_preview_router, prefix=prefix)
         app.include_router(settlement_generation_router, prefix=prefix)
+        app.include_router(settlement_difference_router, prefix=prefix)
         app.include_router(tariff_router, prefix=prefix)
         app.include_router(tariff_review_router, prefix=prefix)
         app.include_router(router, prefix=prefix)

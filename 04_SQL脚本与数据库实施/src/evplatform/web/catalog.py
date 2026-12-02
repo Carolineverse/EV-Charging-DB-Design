@@ -68,8 +68,8 @@ _MENU_GROUPS = (
         "group": "财务结算",
         "items": (
             {"key": "settlements", "label": "结算数据", "permission": "SETTLEMENT_VIEW", "actions": ("SETTLEMENT_GENERATE", "OPERATOR_CONFIRM_FOLLOW"), "path": "/settlements", "ready_scopes": {"R01": "ALL", "R03": "ASSIGNED"}},
-            {"key": "settlement-approvals", "label": "结算审批", "permission": "SETTLEMENT_ADJUST_APPROVE", "actions": ("SETTLEMENT_CONFIRM",)},
-            {"key": "differences", "label": "对账差异处理", "permission": "RECONCILIATION_HANDLE"},
+            {"key": "settlement-approvals", "label": "结算差异审批", "permission": "SETTLEMENT_ADJUST_APPROVE", "path":"/settlement-differences", "ready_scopes":{"R01":"ALL"}, "actions": ("SETTLEMENT_CONFIRM",)},
+            {"key": "differences", "label": "对账差异处理", "permission": "RECONCILIATION_HANDLE", "path":"/settlement-differences", "ready_scopes":{"R03":"ASSIGNED"}},
             {"key": "invoices", "label": "发票开具与红冲", "permission": "INVOICE_ISSUE", "actions": ("INVOICE_RED_FLUSH",)},
             {"key": "red-approvals", "label": "发票红冲审批", "permission": "INVOICE_RED_APPROVE"},
         ),

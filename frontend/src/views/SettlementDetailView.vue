@@ -62,7 +62,7 @@ onMounted(()=>load());watch(()=>route.params.id,()=>{section.value='orders';void
     <el-table :data="data.items" empty-text="暂无相关记录" class="records-table" stripe>
      <el-table-column v-for="[key,label] in columns[section]" :key="key" :label="label" :align="['energy_snapshot','electricity_base','service_base','minimum_adjustment','difference_amount','adjustment_amount'].includes(key)?'right':'left'" min-width="130" show-overflow-tooltip><template #default="{row}">{{format(row,key)}}</template></el-table-column>
      <el-table-column v-if="section==='orders'" label="来源核对" min-width="150"><template #default="{row}"><el-tag :type="checks(row).length?'warning':'success'" size="small">{{checks(row).length?'需核实':'未发现变化'}}</el-tag></template></el-table-column>
-     <el-table-column v-if="section==='orders'" label="操作" width="120" fixed="right"><template #default="{row}"><el-button type="primary" link @click="selected=row">查看对比 →</el-button></template></el-table-column>
+     <el-table-column v-if="section==='orders'" label="操作" width="190" fixed="right"><template #default="{row}"><el-button type="primary" link @click="selected=row">查看对比 →</el-button><el-button v-if="auth.hasPermission('RECONCILIATION_HANDLE') && data.summary.status===0" type="primary" link @click="$router.push(`/service/settlement-differences/new?settlement_id=${data.summary.settlement_id}&order_id=${row.order_id}`)">登记差异</el-button></template></el-table-column>
     </el-table>
     <div class="table-footer"><el-button :disabled="busy" @click="load()">刷新核对</el-button><el-pagination v-if="data.total>20" :current-page="data.page" :page-size="20" :total="data.total" :disabled="busy" layout="prev,pager,next" @current-change="load"/></div>
    </template>

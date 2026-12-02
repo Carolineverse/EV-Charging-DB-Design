@@ -26,6 +26,9 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'settlement-differences',component:()=>import('../views/SettlementDifferenceView.vue'),meta:{title:'结算差异'}},
+        {path:'settlement-differences/new',component:()=>import('../views/SettlementDifferenceView.vue'),meta:{title:'登记结算差异',parentPage:'settlement-differences'}},
+        {path:'settlement-differences/:id(\\d+)',component:()=>import('../views/SettlementDifferenceView.vue'),meta:{title:'差异详情',parentPage:'settlement-differences'}},
         {path:'settlement-assignments',component:()=>import('../views/SettlementAssignmentView.vue'),meta:{title:'结算生成分派',parentPage:'service-assignments'}},
         {path:'settlement-preview',component:()=>import('../views/SettlementPreviewView.vue'),meta:{title:'结算生成预览',parentPage:'settlements'}},
         {path:'settlements/:id(\\d+)',component:()=>import('../views/SettlementDetailView.vue'),meta:{title:'结算核对',parentPage:'settlements'}},
