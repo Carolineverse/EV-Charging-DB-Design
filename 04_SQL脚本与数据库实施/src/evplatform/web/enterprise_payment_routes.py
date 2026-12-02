@@ -8,6 +8,7 @@ from fastapi import APIRouter,Depends,HTTPException,Query
 from pydantic import BaseModel,Field,field_validator,model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from evplatform.enterprise_receivables import ReceivableConflict,validate_bill_sources,settle_verified_bill
 from evplatform.web.dependencies import get_session
 from evplatform.web.enterprise_fleet_routes import enterprise_permission,begin_write,receipt,finish
 from evplatform.web.service_access import staff_permission,values
@@ -108,7 +109,7 @@ def review(sid:int,body:Review,account=Depends(REVIEW),session=Depends(get_sessi
  if prior:return prior
  if session.execute(text('SELECT payment_review_id FROM dbo.EnterprisePaymentReview WHERE submission_id=:id'),{'id':sid}).first():raise HTTPException(409,'申报已核验，不能覆盖原结果')
  now=session.execute(text('SELECT CAST(SYSDATETIME() AS datetime2(3))')).scalar_one()
- bank_hash=None;verified=amount(session,key)
+ bank_hash=None;verified=amount(session,key);new_flow=None;settled_orders=0
  if body.decision=='MATCHED':
   if body.receiving_account_code not in RECEIVING_ACCOUNTS:raise HTTPException(409,'收款账户编号未配置，请核对平台收款账户')
   if row['confirmed_at'] is None or row['paid_at'] is not None or sub['bill_amount_snapshot']!=row['total_amount']:raise HTTPException(409,'账单未确认、已经结清或金额已变化')
@@ -117,12 +118,26 @@ def review(sid:int,body:Review,account=Depends(REVIEW),session=Depends(get_sessi
   # The bill's snapshot must reconcile before receipt matching.
   from types import SimpleNamespace
   if not bill_detail(key,1,1,SimpleNamespace(enterprise_id=row['enterprise_id']),session)['consistent']:raise HTTPException(409,'账单明细存在差异，请先核查')
+  from evplatform.web.enterprise_monthly_generation_routes import provenance,enabled
+  new_flow=provenance(session,key)
+  if new_flow:
+   if not enabled(session):raise HTTPException(503,'新企业月结收款回写尚未启用')
+   try:validate_bill_sources(session,row,new_flow,now)
+   except ReceivableConflict as exc:raise HTTPException(409,str(exc)) from exc
   bank_hash=hashlib.sha256(json.dumps([body.receiving_account_code,body.received_date.isoformat(),body.bank_transaction_no],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
  try:
   args=body.model_dump();args.update({'request_id':str(body.request_id),'sid':sid,'actor':account.account_id,'now':now,'hash':bank_hash})
   rid=session.execute(text('''SET NOCOUNT ON; DECLARE @ids TABLE(id bigint); INSERT dbo.EnterprisePaymentReview(request_id,submission_id,decision,reviewed_by_account_id,reviewed_at,opinion,received_amount,received_date,receiving_account_code,bank_transaction_no,bank_identity_hash)
    OUTPUT inserted.payment_review_id INTO @ids VALUES(:request_id,:sid,:decision,:actor,:now,:opinion,:received_amount,:received_date,:receiving_account_code,:bank_transaction_no,:hash); SELECT id FROM @ids; SET NOCOUNT OFF;'''),args).scalar_one()
   if body.decision=='MATCHED' and verified+body.received_amount==row['total_amount']:
+   if new_flow:
+    from evplatform.services import log_operation
+    settled_orders=settle_verified_bill(session,row,new_flow,now)
+    log_operation(session,'B','EnterpriseSettlement',key,'WEB_ENTERPRISE_BILL_SETTLE',actor_account_id=account.account_id,
+     after_data=json.dumps({'payment_review_id':str(rid),'order_count':settled_orders,'source_hash':new_flow['source_hash'],'verified_amount':str(verified+body.received_amount)}))
    session.execute(text('UPDATE dbo.EnterpriseSettlement SET paid_at=:now,payment_reference=:reference,updated_at=:now WHERE enterprise_settlement_id=:id'),{'id':key,'now':now,'reference':'RCPTSET:'+key})
-  return finish(session,account,'ENTERPRISE_RECEIPT_REVIEW','EnterprisePaymentSubmission',sid,body,{'payment_review_id':str(rid),'decision':body.decision})
+  return finish(session,account,'ENTERPRISE_RECEIPT_REVIEW','EnterprisePaymentSubmission',sid,body,{'payment_review_id':str(rid),'decision':body.decision,'settled_order_count':settled_orders})
  except IntegrityError as exc:session.rollback();raise HTTPException(409,'该银行交易已被核销或请求重复，请核对原记录') from exc
+ except ReceivableConflict as exc:session.rollback();raise HTTPException(409,str(exc)) from exc
+ except Exception:
+  session.rollback();raise

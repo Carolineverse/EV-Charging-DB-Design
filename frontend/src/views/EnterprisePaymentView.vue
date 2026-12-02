@@ -38,7 +38,7 @@ async function submit(){
  }
  try{await ElMessageBox.confirm(message,admin.value?'确认收款核验':'确认付款申报',{confirmButtonText:'确认提交',cancelButtonText:'继续核对',type:admin.value?'warning':'info'})}catch{return}
  busy.value=true;error.value='';success.value=''
- try{const r=await request<{is_idempotent:boolean}>(url,{method:'POST',body:JSON.stringify(body)});success.value=r.is_idempotent?'该请求此前已处理，未重复计款':admin.value?'核验结果已保存':'付款信息已提交，等待核验';selected.value=null;if(!admin.value)Object.assign(form,{payment_amount:'',payment_reference:'',remarks:'',replaces_submission_id:null});requestId=crypto.randomUUID();try{await load()}catch{error.value='处理已保存，但列表刷新失败，请刷新查看，无需重复提交'}}catch(e){error.value=e instanceof Error?e.message:'处理失败'}finally{busy.value=false}
+ try{const r=await request<{is_idempotent:boolean;settled_order_count?:number}>(url,{method:'POST',body:JSON.stringify(body)});success.value=r.is_idempotent?'该请求此前已处理，未重复计款':admin.value?(r.settled_order_count?`核验结果已保存，账单及 ${r.settled_order_count} 笔订单已结清`:'核验结果已保存'):'付款信息已提交，等待核验';selected.value=null;if(!admin.value)Object.assign(form,{payment_amount:'',payment_reference:'',remarks:'',replaces_submission_id:null});requestId=crypto.randomUUID();try{await load()}catch{error.value='处理已保存，但列表刷新失败，请刷新查看，无需重复提交'}}catch(e){error.value=e instanceof Error?e.message:'处理失败'}finally{busy.value=false}
 }
 onMounted(()=>refresh())
 </script>

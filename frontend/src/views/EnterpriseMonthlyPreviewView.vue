@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onBeforeUnmount,onMounted,ref} from 'vue'
-import {ElDatePicker,ElSelect,ElOption} from 'element-plus'
+import {ElDatePicker,ElSelect,ElOption,ElDialog} from 'element-plus'
 import {useAuthStore} from '../stores/auth'
 import {request} from '../api'
 import {displayCell} from '../status'
@@ -14,12 +14,30 @@ const month=ref(''),category=ref<Category>('ALL'),busy=ref(false),error=ref(''),
 const choices:[Category,string][]=[['ALL','全部'],['UNBILLED','未入账待核对'],['INCLUDED','已入账'],['REVIEW','需核实'],['ONGOING','未结束']]
 const categoryNames=Object.fromEntries(choices)
 const total=computed(()=>data.value?Object.values(data.value.counts).reduce((a,b)=>a+b,0):0)
+type GenerationCheck={enterprise_id:string;period_month:string;order_count:number;total_amount:string;total_energy_kwh:string;preview_hash:string;blockers:string[];issues:string[];enabled:boolean;can_generate:boolean;existing_bill:Bill|null}
+const generationCheck=ref<GenerationCheck|null>(null),generationDialog=ref(false),checking=ref(false),generating=ref(false),generationError=ref(''),savedBill=ref('')
+let generationRequestId=crypto.randomUUID()
+async function prepareGeneration(){
+ if(checking.value||generating.value||!selectedCase.value)return
+ generationDialog.value=true;checking.value=true;generationCheck.value=null;generationError.value='';generationRequestId=crypto.randomUUID()
+ try{generationCheck.value=await request<GenerationCheck>(`/api/service/enterprise-monthly-preview/generation-check?${new URLSearchParams({enterprise_id:selectedCase.value.split('|')[0]!,period_month:month.value})}`)}
+ catch(e){generationError.value=e instanceof Error?e.message:'生成检查失败'}finally{checking.value=false}
+}
+async function generateBill(){
+ const check=generationCheck.value
+ if(!check?.can_generate||generating.value)return
+ generating.value=true;generationError.value=''
+ try{
+  const result=await request<{enterprise_settlement_id:string}>('/api/service/enterprise-monthly-preview/generate',{method:'POST',body:JSON.stringify({enterprise_id:check.enterprise_id,period_month:check.period_month,preview_hash:check.preview_hash,request_id:generationRequestId})})
+  savedBill.value=result.enterprise_settlement_id;generationDialog.value=false;await load()
+ }catch(e){generationError.value=e instanceof Error?e.message:'生成未完成'}finally{generating.value=false}
+}
 let generation=0
 onBeforeUnmount(()=>{generation++})
 function disabledMonth(value:Date){return `${value.getFullYear()}${String(value.getMonth()+1).padStart(2,'0')}`>currentMonth.value}
 async function load(page=1){
  if(!month.value){error.value='请选择需要核对的月份';return}
- const current=++generation;busy.value=true;error.value='';data.value=null
+ const current=++generation;busy.value=true;error.value='';data.value=null;generationCheck.value=null
  try{
   const query=new URLSearchParams({period_month:month.value,category:category.value,page:String(page),size:'20'})
   if(staff.value)query.set('enterprise_id',selectedCase.value.split('|')[0]??'')
@@ -29,7 +47,7 @@ async function load(page=1){
  finally{if(current===generation)busy.value=false}
 }
 async function select(value:Category){category.value=value;await load()}
-async function selectAssignment(){month.value=selectedCase.value.split('|')[1]??'';category.value='ALL';if(month.value)await load()}
+async function selectAssignment(){savedBill.value='';month.value=selectedCase.value.split('|')[1]??'';category.value='ALL';if(month.value)await load()}
 async function initialize(){
  const current=++generation;busy.value=true;error.value='';data.value=null;selectedCase.value=''
  try{
@@ -49,12 +67,13 @@ async function initialize(){
 onMounted(initialize)
 </script>
 <template>
- <div class="monthly-preview" v-loading="busy">
-  <header class="preview-heading"><div><h1>月结核对预览</h1><p>{{staff?'按获派企业与账期核对订单':'按充电结束月份核对本企业订单'}}</p></div><el-tag type="info">仅供核对</el-tag></header>
+ <div class="monthly-preview" v-loading="busy||generating">
+  <header class="preview-heading"><div><h1>{{staff?'企业月结办理':'月结核对预览'}}</h1><p>{{staff?'按获派企业与账期核对订单':'按充电结束月份核对本企业订单'}}</p></div><el-tag v-if="!staff" type="info">仅供核对</el-tag></header>
   <section v-if="!staff" class="panel preview-panel">
    <form class="month-filter" @submit.prevent="category='ALL';load()"><label for="monthly-preview-month">账期</label><el-date-picker id="monthly-preview-month" v-model="month" aria-label="核对月份" type="month" format="YYYY年MM月" value-format="YYYYMM" :disabled-date="disabledMonth" :editable="false" :clearable="false" :disabled="busy||!currentMonth"/><el-button type="primary" native-type="submit" :disabled="busy||!currentMonth">查询</el-button><el-button :disabled="busy||!month" @click="load(data?.page??1)">刷新</el-button></form>
   </section>
-  <section v-else class="panel preview-panel"><div class="month-filter"><span>获派事项</span><el-select v-model="selectedCase" aria-label="获派企业和账期" placeholder="选择获派企业及账期" :disabled="busy||!assignments.length" style="width: min(100%, 500px)" @change="selectAssignment"><el-option v-for="item in assignments" :key="`${item.enterprise_id}|${item.period_month}`" :value="`${item.enterprise_id}|${item.period_month}`" :label="`${item.enterprise_name} · ${item.period_month.slice(0,4)}年${item.period_month.slice(4)}月`"/></el-select><el-button :disabled="busy" @click="initialize">刷新分派</el-button></div></section>
+  <section v-else class="panel preview-panel"><div class="month-filter"><span>获派事项</span><el-select v-model="selectedCase" aria-label="获派企业和账期" placeholder="选择获派企业及账期" :disabled="busy||generating||!assignments.length" style="width: min(100%, 500px)" @change="selectAssignment"><el-option v-for="item in assignments" :key="`${item.enterprise_id}|${item.period_month}`" :value="`${item.enterprise_id}|${item.period_month}`" :label="`${item.enterprise_name} · ${item.period_month.slice(0,4)}年${item.period_month.slice(4)}月`"/></el-select><el-button :disabled="busy||generating" @click="initialize">刷新分派</el-button><el-button type="primary" :disabled="!data||busy||generating" :loading="checking" @click="prepareGeneration">生成前核对</el-button></div></section>
+  <el-alert v-if="savedBill" :title="`账单 ${savedBill} 已生成，待企业确认；订单尚未结清`" type="success" :closable="false" show-icon/>
   <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
   <el-button v-if="!currentMonth&&error" :disabled="busy" @click="initialize">重新获取事项</el-button>
   <template v-if="data">
@@ -62,7 +81,7 @@ onMounted(initialize)
     <div class="month-heading"><h2>{{data.period_month.slice(0,4)}}年{{data.period_month.slice(4)}}月</h2><el-tag v-if="!data.is_closed_month" type="info">账期尚未结束</el-tag></div>
     <div v-if="data.existing_bill" class="existing-bill"><div><strong>本月已有账单</strong><span>{{data.existing_bill.enterprise_settlement_id}} · ¥{{data.existing_bill.total_amount}}</span></div><el-button v-if="data.can_open_bill!==false" type="primary" link @click="$router.push(`/enterprise/monthly-bills/${encodeURIComponent(data!.existing_bill!.enterprise_settlement_id)}`)">查看账单 →</el-button></div>
     <div class="amounts"><div><span>未入账待核对 / 笔</span><strong>{{data.counts.UNBILLED}}</strong></div><div><span>待核对电量 / kWh</span><strong>{{data.review_energy}}</strong></div><div class="primary"><span>待核对金额 / 元</span><strong>{{data.review_amount}}</strong></div></div>
-    <p class="preview-note">预览不生成账单。<template v-if="data.existing_bill&&data.counts.UNBILLED">未入账订单须另行核对。</template></p>
+    <p v-if="!staff" class="preview-note">预览不生成账单。<template v-if="data.existing_bill&&data.counts.UNBILLED">未入账订单须另行核对。</template></p>
     <el-alert v-if="data.hidden_count" :title="`${data.hidden_count}条记录归属不一致，已隐藏，请联系业务人员核对`" type="warning" :closable="false" show-icon/>
    </section>
    <section class="panel preview-panel">
@@ -82,8 +101,17 @@ onMounted(initialize)
    </section>
   </template>
   <el-empty v-else-if="!busy" :description="staff&&!assignments.length&&!error?'暂无有效获派的企业月结事项':'预览数据暂不可用'"/>
+  <el-dialog v-model="generationDialog" title="生成企业月结账单" class="enterprise-generation-dialog" width="min(640px, 94vw)" :close-on-click-modal="false" :close-on-press-escape="!generating" :show-close="!generating" append-to-body>
+   <div v-loading="checking" class="generation-review">
+    <el-alert v-if="generationError" :title="generationError" type="error" :closable="false"/>
+    <template v-if="generationCheck"><p>{{assignments.find(x=>x.enterprise_id===generationCheck!.enterprise_id)?.enterprise_name}} · {{generationCheck.period_month.slice(0,4)}}年{{generationCheck.period_month.slice(4)}}月</p><p v-if="generationCheck.existing_bill">已有账单 {{generationCheck.existing_bill.enterprise_settlement_id}} · ¥{{generationCheck.existing_bill.total_amount}}</p><div v-else class="generation-facts"><span>通过核对 / 笔<strong>{{generationCheck.order_count}}</strong></span><span>电量<strong>{{generationCheck.total_energy_kwh}} kWh</strong></span><span>已核对金额<strong>¥{{generationCheck.total_amount}}</strong></span></div>
+     <template v-if="generationCheck.blockers.length"><h3>暂不能生成</h3><ul><li v-for="reason in generationCheck.blockers" :key="reason">{{reason}}</li></ul><ul v-if="generationCheck.issues.length"><li v-for="reason in generationCheck.issues" :key="reason">{{reason}}</li></ul></template>
+     <p v-else>生成后由企业确认并申报付款，足额核验收款后再结清订单。</p><p v-if="!generationCheck.enabled">当前未开放账单生成。</p>
+    </template>
+   </div><template #footer><el-button :disabled="generating" @click="generationDialog=false">返回核对</el-button><el-button v-if="generationError&&!generationCheck" :loading="checking" @click="prepareGeneration">重新检查</el-button><el-button type="primary" :disabled="!generationCheck?.can_generate||checking" :loading="generating" @click="generateBill">确认生成账单</el-button></template>
+  </el-dialog>
  </div>
 </template>
 <style scoped>
 .monthly-preview{display:grid;gap:22px;min-width:0}.monthly-preview>*{min-width:0}.preview-heading,.month-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.preview-heading h1{font-size:28px;margin:0}.preview-heading p{font-size:13px;color:#526b78;margin:8px 0 0}.preview-panel{background:#fff;border:1px solid #adc4ce;box-shadow:0 3px 12px #24465409}.month-filter{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.month-filter label{font-size:14px;color:#345866}.month-heading h2{font-size:20px;margin:0 0 22px}.amounts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.amounts>div{background:#e4eef6;border:1px solid #bacfdc;border-radius:10px;padding:20px}.amounts span{font-size:13px}.amounts strong{display:block;margin-top:12px;font-size:27px;font-variant-numeric:tabular-nums}.amounts .primary{background:#147d70;border-color:#147d70;color:#fff}.existing-bill{display:flex;justify-content:space-between;align-items:center;gap:16px;background:#eaf2f8;border:1px solid #c3d5e2;border-radius:9px;padding:16px 18px;margin-bottom:22px}.existing-bill>div{display:grid;gap:8px;font-size:14px}.existing-bill span,.preview-note{color:#526b78;font-size:13px}.preview-note{margin:20px 0 0}.category-tabs{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}.category-tabs button{background:#edf3f7;border:1px solid #b5cbd4;border-radius:8px;color:#345a6b;padding:10px 16px;cursor:pointer;font:inherit;font-size:14px}.category-tabs b{margin-left:8px}.category-tabs .active{background:#d9eee7;border-color:#147d70;color:#086e60}.category-tabs button:focus-visible{outline:2px solid #147d70;outline-offset:3px}.el-pagination{justify-content:flex-end;margin-top:24px}.monthly-preview :deep(.el-input__wrapper),.monthly-preview :deep(.el-select__wrapper){background:#eaf2f8;box-shadow:0 0 0 1px #92aeba inset;min-height:40px}.monthly-preview :deep(.el-table th.el-table__cell){background:#e0edf6;color:#335666}.monthly-preview :deep(.el-table){--el-table-border-color:#cbd9e1;--el-table-row-hover-bg-color:#e9f4f0}.monthly-preview :deep(.el-table__row--striped td.el-table__cell){background:#f1f6fa}@media(max-width:760px){.amounts{grid-template-columns:1fr}.existing-bill{align-items:flex-start;flex-direction:column}.preview-panel{padding:20px}}
-</style>
+.generation-review{min-height:120px;font-size:14px;color:#244654}.generation-review p{line-height:1.7}.generation-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0}.generation-facts>span{background:#e4eef6;border:1px solid #adc4ce;border-radius:8px;padding:16px;font-size:13px}.generation-facts strong{display:block;font-size:19px;margin-top:10px;color:#126f63}.generation-review h3{font-size:16px}.generation-review li{line-height:1.8}.monthly-preview :deep(.el-button--primary){--el-button-bg-color:#147d70;--el-button-border-color:#147d70;--el-button-hover-bg-color:#0b6c60;--el-button-hover-border-color:#0b6c60}@media(max-width:540px){.generation-facts{grid-template-columns:1fr}}:global(.enterprise-generation-dialog .el-button--primary){--el-button-bg-color:#147d70;--el-button-border-color:#147d70;--el-button-hover-bg-color:#0b6c60;--el-button-hover-border-color:#0b6c60}</style>

@@ -69,12 +69,21 @@ def confirm_bill(
     if not account.enterprise_id:
         raise HTTPException(403, "企业档案未激活")
     row = session.execute(text("""
-        SELECT confirmed_at FROM dbo.EnterpriseSettlement WITH (UPDLOCK,HOLDLOCK)
+        SELECT * FROM dbo.EnterpriseSettlement WITH (UPDLOCK,HOLDLOCK)
         WHERE enterprise_settlement_id=:id AND enterprise_id=:enterprise
     """), {"id": bill_id, "enterprise": account.enterprise_id}).first()
     if row is None:
         raise HTTPException(404, "账单不存在或不属于当前企业")
     if row.confirmed_at is None:
+        from evplatform.web.enterprise_monthly_generation_routes import provenance
+        from evplatform.enterprise_receivables import validate_bill_sources, ReceivableConflict
+        source = provenance(session, bill_id)
+        if source:
+            try:
+                now = session.execute(text('SELECT SYSDATETIME()')).scalar_one()
+                validate_bill_sources(session, dict(row._mapping), source, now)
+            except ReceivableConflict as exc:
+                raise HTTPException(409, str(exc)) from exc
         session.execute(text("""
             UPDATE dbo.EnterpriseSettlement SET confirmed_at=SYSDATETIME(),updated_at=SYSDATETIME()
             WHERE enterprise_settlement_id=:id AND enterprise_id=:enterprise AND confirmed_at IS NULL

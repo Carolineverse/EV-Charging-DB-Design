@@ -29,4 +29,6 @@ def detail(key:str,page:int=Query(1,ge=1),size:int=Query(20,ge=1,le=100),account
     flags=session.execute(text('''SELECT COUNT(*) FROM dbo.v_A2EnterpriseMonthlyDetail WHERE enterprise_settlement_id=:id AND enterprise_id=:enterprise
         AND (period_matches_order_end_month=0 OR detail_energy_matches_order=0 OR detail_amount_matches_order IS NULL OR detail_amount_matches_order=0)'''),args).scalar_one()
     consistent=(visible==totals['detail_count']==bill['total_order_count'] and totals['detail_amount']==bill['total_amount'] and totals['detail_energy']==bill['total_energy_kwh'] and flags==0)
-    return {'bill':values(bill),'totals':values(totals),'consistent':consistent,'items':[values(r) for r in rows],'total':visible,'page':page,'size':size}
+    from evplatform.web.enterprise_monthly_generation_routes import provenance
+    return {'bill':values(bill),'settlement_flow':'RECEIVABLE' if provenance(session,key) else 'LEGACY',
+            'totals':values(totals),'consistent':consistent,'items':[values(r) for r in rows],'total':visible,'page':page,'size':size}

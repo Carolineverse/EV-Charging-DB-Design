@@ -130,8 +130,18 @@ def assigned(account=Depends(HANDLE), session=Depends(get_session)):
 def assigned_preview(enterprise_id: str = Query(pattern=r'^[A-Za-z0-9_-]{1,20}$'), period_month: str = Query(pattern=r'^[0-9]{6}$'),
                      category: Category = 'ALL', page: int = Query(1, ge=1, le=1000000), size: int = Query(20, ge=1, le=100),
                      account=Depends(HANDLE), session=Depends(get_session)):
+    assert_assigned(session, account, enterprise_id, period_month)
+    result = preview_data(session, enterprise_id, period_month, category, page, size)
+    # Assigned-month preview does not authorize the enterprise portal's bill API.
+    result['can_open_bill'] = False
+    for row in result['items']:
+        row['linked_bill_id'] = None
+    return result
+
+
+def assert_assigned(session, account, enterprise_id, period_month):
     month_bounds(period_month)
-    allowed = session.execute(text('''SELECT g.case_assignment_id FROM dbo.ServiceCaseAssignment g WITH(HOLDLOCK)
+    allowed = session.execute(text('''SELECT g.case_assignment_id,g.assigned_account_id,g.effective_from,g.effective_to FROM dbo.ServiceCaseAssignment g WITH(HOLDLOCK)
         JOIN dbo.EnterpriseProfile e WITH(HOLDLOCK) ON g.case_id=e.enterprise_id+'|'+:month
         WHERE g.case_type='ENTERPRISE_BILL' AND e.enterprise_id=:enterprise AND e.status='ACTIVE'
         AND g.assigned_account_id=:actor AND g.effective_from<=SYSDATETIME()
@@ -139,9 +149,4 @@ def assigned_preview(enterprise_id: str = Query(pattern=r'^[A-Za-z0-9_-]{1,20}$'
         {'enterprise': enterprise_id, 'month': period_month, 'actor': account.account_id}).first()
     if allowed is None:
         raise HTTPException(404, '该企业账期未分派给当前账号或分派已失效')
-    result = preview_data(session, enterprise_id, period_month, category, page, size)
-    # Assigned-month preview does not authorize the enterprise portal's bill API.
-    result['can_open_bill'] = False
-    for row in result['items']:
-        row['linked_bill_id'] = None
-    return result
+    return dict(allowed._mapping)
