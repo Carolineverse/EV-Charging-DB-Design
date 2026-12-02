@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ElTooltip, ElConfigProvider, ElForm, ElFormItem, ElDatePicker, ElTimePicker, ElInputNumber, ElOption } from 'element-plus'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import { ElMessageBox, ElTooltip, ElConfigProvider, ElForm, ElFormItem, ElDatePicker, ElTimePicker, ElInputNumber, ElOption } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { request } from '../api'
 const stations = ref<{station_id:string;station_name:string;status:string}[]>([])
@@ -8,12 +9,59 @@ const serverTime = ref('')
 const error = ref('')
 const busy = ref(false)
 const step = ref(1)
+const storageEnabled = ref(false)
+const editing = ref(true)
+const draftId = ref<string>(crypto.randomUUID())
+const revision = ref<string|null>(null)
+const baseline = ref('')
+const page = ref(1)
+const total = ref(0)
+const savedMessage = ref('')
+const items = ref<{draft_id:string;station_name:string;effective_from:string;updated_by:string;updated_at:string}[]>([])
 const stepNames = ['适用场站', '分时价格', '核对方案']
 const result = ref<{errors:string[];validation_passed:boolean;notice:string;currently_charging_orders:number;replacing_versions:Record<string,unknown>[];scheduled_versions:Record<string,unknown>[]} | null>(null)
 const draft = reactive({station_id:'',effective_from:'',free_minutes:0,minimum_amount:'0.00',reason:'',periods:[
   {start:'00:00:00',end:'12:00:00',electricity:'',service:''},
   {start:'12:00:00',end:'00:00:00',electricity:'',service:''},
 ]})
+baseline.value=JSON.stringify(draft)
+const dirty=computed(()=>editing.value && JSON.stringify(draft)!==baseline.value)
+async function canDiscard() {
+  if(!dirty.value)return true
+  try { await ElMessageBox.confirm('当前修改尚未保存，是否离开？','未保存的修改',{confirmButtonText:'离开',cancelButtonText:'继续编辑',type:'warning'});return true } catch { return false }
+}
+onBeforeRouteLeave(()=>canDiscard())
+function beforeUnload(event:BeforeUnloadEvent) { if(dirty.value) { event.preventDefault();event.returnValue='' } }
+onMounted(()=>window.addEventListener('beforeunload',beforeUnload))
+onUnmounted(()=>window.removeEventListener('beforeunload',beforeUnload))
+async function loadList() {
+  try { const data=await request<{items:typeof items.value;total:number}>(`/api/admin/tariffs/drafts?page=${page.value}`);items.value=data.items;total.value=data.total }
+  catch(e) { error.value=e instanceof Error?e.message:'草稿加载失败' }
+}
+async function backToList() {
+  if(!await canDiscard())return
+  editing.value=false;error.value='';await loadList()
+}
+function newDraft() {
+  Object.assign(draft,{station_id:'',effective_from:'',free_minutes:0,minimum_amount:'0.00',reason:'',periods:[{start:'00:00:00',end:'12:00:00',electricity:'',service:''},{start:'12:00:00',end:'00:00:00',electricity:'',service:''}]})
+  baseline.value=JSON.stringify(draft);draftId.value=crypto.randomUUID();revision.value=null;step.value=1;error.value='';savedMessage.value='';editing.value=true
+}
+async function openDraft(id:string) {
+  error.value='';busy.value=true
+  try { const data=await request<{draft:typeof draft;revision:string}>(`/api/admin/tariffs/drafts/${id}`);Object.assign(draft,data.draft);baseline.value=JSON.stringify(draft);draftId.value=id;revision.value=data.revision;step.value=1;editing.value=true;savedMessage.value='' }
+  catch(e) { error.value=e instanceof Error?e.message:'草稿加载失败' }
+  finally { busy.value=false }
+}
+async function saveDraft() {
+  if(busy.value)return
+  if(!draft.reason.trim()) { error.value='请填写调整原因后保存。';return }
+  busy.value=true;error.value=''
+  try {
+    await request(`/api/admin/tariffs/drafts/${draftId.value}`,{method:'POST',body:JSON.stringify({draft,revision:revision.value})})
+    baseline.value=JSON.stringify(draft);editing.value=false;savedMessage.value='草稿已保存，尚未发布';page.value=1;await loadList()
+  } catch(e) { error.value=e instanceof Error?e.message:'保存失败，填写内容已保留' }
+  finally { busy.value=false }
+}
 watch(draft, () => { result.value=null })
 const stationName = computed(() => stations.value.find(s=>s.station_id===draft.station_id)?.station_name ?? '尚未选择')
 function totalPrice(e:string,s:string) {
@@ -27,7 +75,7 @@ function next() {
   step.value=Math.min(3,step.value+1)
 }
 onMounted(async () => {
-  try { const data=await request<{stations:typeof stations.value;server_time:string}>('/api/admin/tariffs/options'); stations.value=data.stations;serverTime.value=data.server_time }
+  try { const data=await request<{stations:typeof stations.value;server_time:string;draft_storage_enabled:boolean}>('/api/admin/tariffs/options'); stations.value=data.stations;serverTime.value=data.server_time;storageEnabled.value=data.draft_storage_enabled;if(storageEnabled.value){editing.value=false;await loadList()} }
   catch(e) { error.value=e instanceof Error ? e.message : '加载失败' }
 })
 async function preview() {
@@ -42,11 +90,22 @@ async function preview() {
 <template>
   <el-config-provider :locale="zhCn">
   <div class="tariff-page">
-    <header class="plan-header"><div><h1>设置充电价格</h1><p class="plan-draft-note">临时方案，离开后不保留</p></div><span class="plan-badge">未发布</span></header>
+    <header class="plan-header"><div><h1>{{editing?'设置充电价格':'价格草稿'}}</h1><p v-if="editing" class="plan-draft-note">{{storageEnabled?(dirty?'有未保存的修改':'编辑后可保存草稿'):'临时方案，离开后不保留'}}</p></div><el-button v-if="!editing" type="primary" :disabled="busy" @click="newDraft">新建草稿</el-button><el-button v-else-if="storageEnabled" :disabled="busy" @click="backToList">返回列表</el-button><span v-else class="plan-badge">未发布</span></header>
+    <el-alert v-if="savedMessage && !editing" :title="savedMessage" type="success" :closable="false"/>
+    <section v-if="!editing" class="panel">
+      <el-table :data="items" v-loading="busy" empty-text="暂无价格草稿，点击“新建草稿”开始">
+        <el-table-column prop="station_name" label="场站" min-width="180"/>
+        <el-table-column label="计划生效时间" min-width="170"><template #default="{row}">{{row.effective_from.replace('T',' ')}}</template></el-table-column>
+        <el-table-column prop="updated_by" label="修改人" min-width="130"/>
+        <el-table-column label="修改时间" min-width="170"><template #default="{row}">{{row.updated_at.replace('T',' ').split('.')[0]}}</template></el-table-column>
+        <el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="openDraft(row.draft_id)">继续编辑</el-button></template></el-table-column>
+      </el-table>
+      <el-pagination v-if="total>20" v-model:current-page="page" :page-size="20" :total="total" layout="prev,pager,next" @current-change="loadList"/>
+    </section>
 
-    <nav class="plan-steps" aria-label="价格方案步骤"><div v-for="(name,index) in stepNames" :key="name" :class="{active:step===index+1,done:step>index+1}" :aria-current="step===index+1?'step':undefined"><b>{{index+1}}</b><span>{{name}}</span></div></nav>
+    <nav v-if="editing" class="plan-steps" aria-label="价格方案步骤"><div v-for="(name,index) in stepNames" :key="name" :class="{active:step===index+1,done:step>index+1}" :aria-current="step===index+1?'step':undefined"><b>{{index+1}}</b><span>{{name}}</span></div></nav>
     <el-alert v-if="error" :title="error" type="error" :closable="false"/>
-    <div class="plan-layout">
+    <div v-if="editing" class="plan-layout">
     <section class="panel plan-editor">
       <el-form label-position="top" :disabled="busy">
       <div v-if="step===1">
@@ -76,7 +135,7 @@ async function preview() {
         <div class="review-facts"><p><span>适用场站</span><strong>{{stationName}}</strong></p><p><span>计划生效时间</span><strong>{{draft.effective_from.replace('T',' ')}}</strong></p><p><span>免费服务时长 / 最低收费</span><strong>{{draft.free_minutes}} 分钟 / {{draft.minimum_amount}} 元</strong></p></div>
         <div v-for="(period,index) in draft.periods" :key="index" class="review-period"><span>{{period.start.slice(0,5)}} — {{period.end.slice(0,5)}}{{period.end<period.start?'（次日）':''}}</span><strong>{{totalPrice(period.electricity,period.service)}}</strong></div>
         <el-form-item label="调整原因"><el-input v-model="draft.reason" type="textarea" :rows="3" maxlength="1000" show-word-limit placeholder="填写本次调价原因"/></el-form-item>
-        <el-button type="primary" :loading="busy" @click="preview">检查方案</el-button>
+        <el-button :loading="busy" @click="preview">检查方案</el-button><el-button v-if="storageEnabled" type="primary" :loading="busy" @click="saveDraft">保存草稿</el-button>
         <section v-if="result" class="plan-result" aria-live="polite">
           <h3>{{result.validation_passed?'✓ 检查通过 · 尚未发布':'请处理以下问题'}}</h3>
           <el-alert v-for="message in result.errors" :key="message" :title="message" type="warning" :closable="false"/>

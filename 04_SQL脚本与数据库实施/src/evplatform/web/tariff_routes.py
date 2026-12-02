@@ -1,10 +1,14 @@
-"""Read-only public tariff drafting and preview. Never publishes or mutates rates."""
+"""Shared public tariff drafts and read-only preview. Never publishes or mutates rates."""
 from datetime import datetime, time
 from decimal import Decimal
-from fastapi import APIRouter, Depends, HTTPException
+import os
+import json
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from evplatform.web.dependencies import get_session, require_permission
+from evplatform.services import log_operation
 
 router = APIRouter()
 ACCESS = require_permission('TARIFF_MANAGE', 'ALL', roles=('R01',))
@@ -72,7 +76,78 @@ def validate_coverage(periods):
 def options(account=Depends(ACCESS), session=Depends(get_session)):
     now = session.execute(text('SELECT SYSDATETIME()')).scalar_one()
     stations = session.execute(text("SELECT station_id,station_name,status FROM dbo.ChargingStation ORDER BY station_id")).mappings().all()
-    return {'server_time': now, 'stations': [dict(r) for r in stations]}
+    return {'server_time': now, 'stations': [dict(r) for r in stations], 'draft_storage_enabled': storage_ready(session)}
+
+
+def storage_ready(session):
+    return os.getenv('EV_TARIFF_DRAFTS_ENABLED') == '1' and session.execute(text("SELECT OBJECT_ID('dbo.PublicTariffDraft','U')")).scalar_one() is not None
+
+
+def require_storage(session):
+    if not storage_ready(session):
+        raise HTTPException(503, '共享草稿保存尚未启用')
+
+
+class SaveDraftRequest(BaseModel):
+    draft: Draft
+    revision: str | None = Field(default=None, pattern=r'^[0-9A-F]{16}$')
+
+
+def saved_row(row):
+    return {'draft_id':str(row['draft_id']), 'draft':json.loads(row['draft_payload']),
+            'revision':bytes(row['revision']).hex().upper(), 'updated_at':row['updated_at']}
+
+
+@router.get('/admin/tariffs/drafts')
+def list_drafts(page:int=Query(1,ge=1), size:int=Query(20,ge=1,le=100),
+                account=Depends(ACCESS), session=Depends(get_session)):
+    require_storage(session)
+    total=session.execute(text('SELECT COUNT(*) FROM dbo.PublicTariffDraft')).scalar_one()
+    rows=session.execute(text("""SELECT d.draft_id,s.station_name,d.updated_at,a.username updated_by,
+        JSON_VALUE(d.draft_payload,'$.effective_from') effective_from
+        FROM dbo.PublicTariffDraft d JOIN dbo.ChargingStation s ON s.station_id=d.station_id
+        JOIN dbo.SysAccount a ON a.account_id=d.updated_by
+        ORDER BY d.updated_at DESC,d.draft_id OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY"""),
+        {'offset':(page-1)*size,'size':size}).mappings().all()
+    return {'total':total,'items':[{**dict(r),'draft_id':str(r['draft_id'])} for r in rows]}
+
+
+@router.get('/admin/tariffs/drafts/{draft_id}')
+def get_draft(draft_id:UUID, account=Depends(ACCESS), session=Depends(get_session)):
+    require_storage(session)
+    row=session.execute(text('SELECT * FROM dbo.PublicTariffDraft WHERE draft_id=:id'),{'id':str(draft_id)}).mappings().one_or_none()
+    if row is None: raise HTTPException(404,'草稿不存在')
+    return saved_row(row)
+
+
+@router.post('/admin/tariffs/drafts/{draft_id}')
+def save_draft(draft_id:UUID, body:SaveDraftRequest, account=Depends(ACCESS), session=Depends(get_session)):
+    require_storage(session)
+    station=session.execute(text('SELECT station_id FROM dbo.ChargingStation WHERE station_id=:id'),{'id':body.draft.station_id}).first()
+    if station is None: raise HTTPException(404,'场站不存在')
+    payload=body.draft.model_dump_json()
+    args={'id':str(draft_id),'station':body.draft.station_id,'payload':payload,'actor':account.account_id}
+    row=session.execute(text('SELECT * FROM dbo.PublicTariffDraft WITH (UPDLOCK,HOLDLOCK) WHERE draft_id=:id'),args).mappings().one_or_none()
+    if row is None:
+        if body.revision is not None: raise HTTPException(409,'原草稿已不存在，请返回列表核对')
+        session.execute(text('''INSERT dbo.PublicTariffDraft(draft_id,station_id,draft_payload,created_by,updated_by)
+            VALUES(:id,:station,:payload,:actor,:actor)'''),args)
+        action='TARIFF_DRAFT_CREATE'
+    else:
+        if row['draft_payload']==payload and row['updated_by']==account.account_id:
+            return saved_row(row)  # A lost response may be retried without changing revision/audit.
+        if body.revision is None or body.revision != bytes(row['revision']).hex().upper():
+            raise HTTPException(409,'草稿已被其他人修改，本次未覆盖。请返回列表重新打开；当前填写内容仍保留。')
+        session.execute(text('''UPDATE dbo.PublicTariffDraft SET station_id=:station,draft_payload=:payload,
+            updated_by=:actor,updated_at=SYSDATETIME() WHERE draft_id=:id'''),args)
+        action='TARIFF_DRAFT_UPDATE'
+    log_operation(session,'B','PublicTariffDraft',draft_id,action,actor_account_id=account.account_id,
+                  after_data=json.dumps({'station_id':body.draft.station_id,'publication':False}))
+    session.flush()
+    saved=session.execute(text('SELECT * FROM dbo.PublicTariffDraft WHERE draft_id=:id'),args).mappings().one()
+    result=saved_row(saved)
+    session.commit()
+    return result
 
 
 @router.post('/admin/tariffs/preview')

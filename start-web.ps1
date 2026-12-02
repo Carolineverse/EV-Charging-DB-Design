@@ -18,6 +18,7 @@ $env:PYTHONPATH = Join-Path $backendRoot 'src'
 $env:EV_DB_ODBC = 'DRIVER={ODBC Driver 18 for SQL Server};SERVER=.\SQLEXPRESS;DATABASE=EV_WEB_TEST;Trusted_Connection=yes;TrustServerCertificate=yes'
 $env:EV_WEB_API_TARGET = 'http://127.0.0.1:8015'
 $env:EV_DEVICE_BACKEND = 'local'
+$env:EV_TARIFF_DRAFTS_ENABLED = '1'
 $api = Start-Process -FilePath $pythonPath -ArgumentList @('-m', 'uvicorn', 'evplatform.web.app:app', '--host', '127.0.0.1', '--port', '8015') -WorkingDirectory $backendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logRoot 'api.log') -RedirectStandardError (Join-Path $logRoot 'api-error.log')
 $vitePath = Join-Path $projectRoot 'frontend/node_modules/vite/bin/vite.js'
 if (-not (Test-Path -LiteralPath $vitePath)) {
