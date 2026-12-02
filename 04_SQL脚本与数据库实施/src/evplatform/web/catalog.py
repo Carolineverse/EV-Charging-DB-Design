@@ -74,8 +74,8 @@ _MENU_GROUPS = (
             {"key":"settlement-refunds-review","label":"退款扣回审批","permission":"SETTLEMENT_ADJUST_APPROVE","roles":("R01",),"path":"/settlement-refunds","ready_scopes":{"R01":"ALL"}},
             {"key":"carryovers-handle","label":"退款跨期扣回","permission":"RECONCILIATION_HANDLE","roles":("R03",),"path":"/settlement-carryovers","ready_scopes":{"R03":"ASSIGNED"}},
             {"key":"carryovers-review","label":"跨期核定审批","permission":"SETTLEMENT_ADJUST_APPROVE","roles":("R01",),"path":"/settlement-carryovers","ready_scopes":{"R01":"ALL"}},
-            {"key": "invoices", "label": "发票开具与红冲", "permission": "INVOICE_ISSUE", "actions": ("INVOICE_RED_FLUSH",)},
-            {"key": "red-approvals", "label": "发票红冲审批", "permission": "INVOICE_RED_APPROVE"},
+            {"key": "invoices", "label": "运营商票据核对", "permission": "INVOICE_ISSUE", "actions": ("INVOICE_RED_FLUSH",), "roles": ("R03",), "path": "/settlement-invoices", "ready_scopes": {"R03": "ASSIGNED"}},
+            {"key": "red-approvals", "label": "运营商票据查询", "permission": "INVOICE_RED_APPROVE", "roles": ("R01",), "path": "/settlement-invoices", "ready_scopes": {"R01": "ALL"}},
         ),
     },
     {

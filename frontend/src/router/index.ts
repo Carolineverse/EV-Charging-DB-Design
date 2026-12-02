@@ -26,6 +26,8 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'settlement-invoices',component:()=>import('../views/SettlementInvoiceView.vue'),meta:{title:'运营商票据'}},
+        {path:'settlement-invoices/:id(\\d+)',component:()=>import('../views/SettlementInvoiceView.vue'),meta:{title:'结算票据核对',parentPage:'settlement-invoices'}},
         {path:'settlement-carryovers',component:()=>import('../views/SettlementCarryoverView.vue'),meta:{title:'退款跨期扣回'}},
         {path:'settlement-carryovers/refunds/:id(\\d+)',component:()=>import('../views/SettlementCarryoverView.vue'),meta:{title:'跨期核定详情',parentPage:'settlement-carryovers'}},
         {path:'settlement-refunds',component:()=>import('../views/SettlementRefundView.vue'),meta:{title:'退款结算核对'}},
