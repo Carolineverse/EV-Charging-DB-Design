@@ -26,6 +26,7 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'enterprise-bill-assignments',component:()=>import('../views/EnterpriseBillAssignmentView.vue'),meta:{title:'企业月结分派'}},
         {path:'monthly-preview',component:()=>import('../views/EnterpriseMonthlyPreviewView.vue'),meta:{title:'月结核对预览'}},
         {path:'settlement-invoices',component:()=>import('../views/SettlementInvoiceView.vue'),meta:{title:'运营商票据'}},
         {path:'settlement-invoices/:id(\\d+)',component:()=>import('../views/SettlementInvoiceView.vue'),meta:{title:'结算票据核对',parentPage:'settlement-invoices'}},

@@ -101,9 +101,13 @@ def options(account=Depends(owner), session=Depends(get_session)):
 def preview(period_month: str = Query(pattern=r'^[0-9]{6}$'), category: Category = 'ALL',
             page: int = Query(1, ge=1, le=1000000), size: int = Query(20, ge=1, le=100),
             account=Depends(owner), session=Depends(get_session)):
+    return preview_data(session, account.enterprise_id, period_month, category, page, size)
+
+
+def preview_data(session, enterprise_id, period_month, category='ALL', page=1, size=20):
     start, end = month_bounds(period_month)
     now = session.execute(text('SELECT SYSDATETIME()')).scalar_one()
-    params = {'enterprise': account.enterprise_id, 'start': start, 'end': end, 'now': now,
+    params = {'enterprise': enterprise_id, 'start': start, 'end': end, 'now': now,
               'offset': (page-1)*size, 'size': size, 'category': category}
     existing = session.execute(text('''SELECT enterprise_settlement_id,billing_period_start,total_order_count,total_amount,
         total_energy_kwh,confirmed_at,paid_at FROM dbo.EnterpriseSettlement WITH(HOLDLOCK)
