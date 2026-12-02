@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from evplatform.db import SessionLocal
 from evplatform.web.routes import router
+from evplatform.web.monitoring_routes import router as monitoring_router
 from evplatform.web.business_routes import router as business_router
 from evplatform.web.charging_routes import router as charging_router
 from evplatform.web.maintenance_admin_routes import router as maintenance_admin_router
@@ -66,6 +67,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
     app.state.session_factory = session_factory
     app.state.token_service = TokenService(auth_secret or os.environ.get("EV_AUTH_SECRET") or secrets.token_bytes(48))
     for prefix in ("/api", "/api/v1"):
+        app.include_router(monitoring_router, prefix=prefix)
         app.include_router(settlement_detail_router, prefix=prefix)
         app.include_router(settlement_preview_router, prefix=prefix)
         app.include_router(settlement_generation_router, prefix=prefix)
