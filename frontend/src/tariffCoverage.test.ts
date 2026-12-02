@@ -11,4 +11,8 @@ describe('daily tariff coverage',()=>{
   it('rejects empty, equal, and invalid clocks',()=>{
     for(const rows of [[],[{start:'00:00:00',end:'00:00:00'}],[{start:'24:00:00',end:'24:00:00'}]])expect(coverageError(rows)).not.toBe('')
   })
+  it('identifies the exact gap or overlap for the user',()=>{
+    expect(coverageError([{start:'00:00:00',end:'12:00:00'},{start:'13:00:00',end:'24:00:00'}])).toContain('断档：12:00—13:00')
+    expect(coverageError([{start:'00:00:00',end:'13:00:00'},{start:'12:00:00',end:'24:00:00'}])).toContain('重叠：12:00—13:00')
+  })
 })

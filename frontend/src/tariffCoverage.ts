@@ -15,9 +15,10 @@ export function coverageError(periods:{start:string;end:string}[]):string {
     }
   }
   const sorted=[...points.keys()].sort((a,b)=>a-b);let active=0
+  const clock=(s:number)=>s===86400?'24:00':`${String(Math.floor(s/3600)).padStart(2,'0')}:${String(Math.floor(s%3600/60)).padStart(2,'0')}${s%60?':'+String(s%60).padStart(2,'0'):''}`
   for(let i=0;i<sorted.length-1;i++){
     active+=points.get(sorted[i]!)??0
-    if(active!==1)return '全天须完整覆盖24小时，时段不能断档或重叠'
+    if(active!==1)return `存在${active===0?'断档':'重叠'}：${clock(sorted[i]!)}—${clock(sorted[i+1]!)}。请调整时段，完整覆盖24小时后再继续。`
   }
   return ''
 }

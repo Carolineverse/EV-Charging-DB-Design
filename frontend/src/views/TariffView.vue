@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
-import { ElSelectV2, ElCheckbox, ElMessageBox, ElTooltip, ElConfigProvider, ElForm, ElFormItem, ElDatePicker, ElTimePicker, ElInputNumber, ElOption } from 'element-plus'
+import { ElSelectV2, ElMessage, ElMessageBox, ElTooltip, ElConfigProvider, ElForm, ElFormItem, ElDatePicker, ElTimePicker, ElInputNumber, ElOption } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { request } from '../api'
 import { coverageError } from '../tariffCoverage'
 const stations = ref<{station_id:string;station_name:string;status:string}[]>([])
 const serverTime = ref('')
 const error = ref('')
+const validationError=ref('')
+function showValidation(message:string) {
+  error.value='';validationError.value=message
+  ElMessage.warning({message,duration:4500,showClose:true})
+}
 const busy = ref(false)
 const step = ref(1)
 const storageEnabled = ref(false)
@@ -25,17 +30,15 @@ const draft = reactive({station_id:'',effective_from:'',start_date:'',end_date:n
   {start:'00:00:00',end:'12:00:00',electricity:'',service:''},
   {start:'12:00:00',end:'24:00:00',electricity:'',service:''},
 ]})
-const longTerm=ref(false)
 const legacyTime=ref('')
 const endTimes=Array.from({length:1441},(_,minute)=>({value:minute===1440?'24:00:00':`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}:00`,label:minute===1440?'24:00（当天结束）':`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`}))
 function endOptions(value:string) { return endTimes.some(o=>o.value===value)||!value ? endTimes : [{value,label:value},...endTimes] }
-const dateLabel=computed(()=>draft.start_date ? `${draft.start_date} — ${draft.end_date??'长期有效'}` : '请重新选择日期')
+const dateLabel=computed(()=>draft.start_date ? `${draft.start_date} — ${draft.end_date??'请选择结束日期'}` : '请重新选择日期')
 function requestDraft() {
   return {...draft,effective_from:draft.start_date+'T00:00:00',periods:draft.periods.map(p=>({start:p.start,end:p.end,electricity:p.electricity,service:p.service}))}
 }
-watch(longTerm,value=>{if(value)draft.end_date=null})
 function validateEditor() {
-  if(!draft.start_date || (!longTerm.value && !draft.end_date))return '请选择适用日期'
+  if(!draft.start_date || !draft.end_date)return '请选择适用日期'
   if(draft.end_date && draft.end_date<draft.start_date)return '结束日期不能早于开始日期'
   return coverageError(draft.periods)
 }
@@ -55,22 +58,22 @@ async function loadList() {
 }
 async function backToList() {
   if(!await canDiscard())return
-  editing.value=false;error.value='';await loadList()
+  editing.value=false;error.value='';validationError.value='';await loadList()
 }
 function newDraft() {
   Object.assign(draft,{station_id:'',effective_from:'',start_date:'',end_date:null as string|null,free_minutes:0,minimum_amount:'0.00',reason:'',periods:[{start:'00:00:00',end:'12:00:00',electricity:'',service:''},{start:'12:00:00',end:'24:00:00',electricity:'',service:''}]})
-  longTerm.value=false;legacyTime.value='';baseline.value=JSON.stringify(draft);draftId.value=crypto.randomUUID();revision.value=null;step.value=1;error.value='';savedMessage.value='';editing.value=true
+  legacyTime.value='';baseline.value=JSON.stringify(draft);draftId.value=crypto.randomUUID();revision.value=null;step.value=1;error.value='';validationError.value='';savedMessage.value='';editing.value=true
 }
 async function openDraft(id:string) {
-  error.value='';busy.value=true
-  try { const data=await request<{draft:typeof draft;revision:string}>(`/api/admin/tariffs/drafts/${id}`);Object.assign(draft,{...data.draft,start_date:data.draft.start_date??'',end_date:data.draft.end_date??null,periods:data.draft.periods.map(p=>({...p,end:('end_of_day' in p && p.end_of_day)?'24:00:00':p.end}))});longTerm.value=!draft.end_date;legacyTime.value=data.draft.start_date?'':data.draft.effective_from;baseline.value=JSON.stringify(draft);draftId.value=id;revision.value=data.revision;step.value=1;editing.value=true;savedMessage.value='' }
+  error.value='';validationError.value='';busy.value=true
+  try { const data=await request<{draft:typeof draft;revision:string}>(`/api/admin/tariffs/drafts/${id}`);Object.assign(draft,{...data.draft,start_date:data.draft.start_date??'',end_date:data.draft.end_date??null,periods:data.draft.periods.map(p=>({...p,end:('end_of_day' in p && p.end_of_day)?'24:00:00':p.end}))});legacyTime.value=data.draft.start_date?'':data.draft.effective_from;baseline.value=JSON.stringify(draft);draftId.value=id;revision.value=data.revision;step.value=1;editing.value=true;savedMessage.value='' }
   catch(e) { error.value=e instanceof Error?e.message:'草稿加载失败' }
   finally { busy.value=false }
 }
 async function saveDraft() {
   if(busy.value)return
-  const invalid=validateEditor();if(invalid){error.value=invalid;return}
-  if(!draft.reason.trim()) { error.value='请填写调整原因后保存。';return }
+  const invalid=validateEditor();if(invalid){showValidation(invalid);return}
+  if(!draft.reason.trim()) { showValidation('请填写调整原因后保存。');return }
   busy.value=true;error.value=''
   try {
     await request(`/api/admin/tariffs/drafts/${draftId.value}`,{method:'POST',body:JSON.stringify({draft:requestDraft(),revision:revision.value})})
@@ -78,18 +81,18 @@ async function saveDraft() {
   } catch(e) { error.value=e instanceof Error?e.message:'保存失败，填写内容已保留' }
   finally { busy.value=false }
 }
-watch(draft, () => { result.value=null })
+watch(draft, () => { result.value=null;validationError.value='' })
 const stationName = computed(() => stations.value.find(s=>s.station_id===draft.station_id)?.station_name ?? '尚未选择')
 function totalPrice(e:string,s:string) {
   if(!/^\d+(\.\d{1,4})?$/.test(e) || !/^\d+(\.\d{1,4})?$/.test(s)) return '待填写'
   return (Number(e)+Number(s)).toFixed(4).replace(/0+$/,'').replace(/\.$/,'')+' 元/度'
 }
 function next() {
-  error.value=''
-  if(step.value===1 && (!draft.station_id || !draft.start_date || (!longTerm.value && !draft.end_date))) {error.value='请选择场站和适用日期';return}
-  if(step.value===1 && draft.end_date && draft.end_date<draft.start_date){error.value='结束日期不能早于开始日期';return}
-  if(step.value===2 && draft.periods.some(p=>!p.start||!p.end||!/^\d+(\.\d{1,4})?$/.test(p.electricity)||!/^\d+(\.\d{1,4})?$/.test(p.service))) { error.value='请为每个时段选择起止时间，并填写电费、服务费。金额须非负，最多四位小数。';return }
-  if(step.value===2){const invalid=coverageError(draft.periods);if(invalid){error.value=invalid;return}}
+  error.value='';validationError.value=''
+  if(step.value===1 && (!draft.station_id || !draft.start_date || !draft.end_date)) {showValidation('请选择场站、开始日期和结束日期');return}
+  if(step.value===1 && draft.end_date && draft.end_date<draft.start_date){showValidation('结束日期不能早于开始日期');return}
+  if(step.value===2){const invalid=coverageError(draft.periods);if(invalid){showValidation(invalid);return}}
+  if(step.value===2 && draft.periods.some(p=>!p.start||!p.end||!/^\d+(\.\d{1,4})?$/.test(p.electricity)||!/^\d+(\.\d{1,4})?$/.test(p.service))) { showValidation('请为每个时段选择起止时间，并填写电费、服务费。金额须非负，最多四位小数。');return }
   step.value=Math.min(3,step.value+1)
 }
 onMounted(async () => {
@@ -98,8 +101,8 @@ onMounted(async () => {
 })
 async function preview() {
   if(busy.value)return
-  const invalid=validateEditor();if(invalid){error.value=invalid;return}
-  if(!draft.reason.trim()) { error.value='请填写本次价格调整的原因。';return }
+  const invalid=validateEditor();if(invalid){showValidation(invalid);return}
+  if(!draft.reason.trim()) { showValidation('请填写本次价格调整的原因。');return }
   busy.value=true;error.value='';result.value=null
   try { result.value=await request('/api/admin/tariffs/preview',{method:'POST',body:JSON.stringify(requestDraft())}) }
   catch(e) { error.value=e instanceof Error ? e.message : '预览失败' }
@@ -114,7 +117,7 @@ async function preview() {
     <section v-if="!editing" class="panel">
       <el-table :data="items" v-loading="busy" empty-text="暂无价格草稿，点击“新建草稿”开始">
         <el-table-column prop="station_name" label="场站" min-width="180"/>
-        <el-table-column label="适用日期" min-width="210"><template #default="{row}">{{row.start_date ? `${row.start_date} — ${row.end_date??'长期有效'}` : `旧时刻：${row.effective_from.replace('T',' ')}`}}</template></el-table-column>
+        <el-table-column label="适用日期" min-width="210"><template #default="{row}">{{row.start_date ? `${row.start_date} — ${row.end_date??'待补结束日期'}` : `旧时刻：${row.effective_from.replace('T',' ')}`}}</template></el-table-column>
         <el-table-column prop="updated_by" label="修改人" min-width="130"/>
         <el-table-column label="修改时间" min-width="170"><template #default="{row}">{{row.updated_at.replace('T',' ').split('.')[0]}}</template></el-table-column>
         <el-table-column label="操作" width="110"><template #default="{row}"><el-button link type="primary" :disabled="busy" @click="openDraft(row.draft_id)">继续编辑</el-button></template></el-table-column>
@@ -133,7 +136,7 @@ async function preview() {
         <el-alert v-if="legacyTime" :title="`旧草稿生效时刻：${legacyTime.replace('T',' ')}。请重新选择日期，原记录不会自动改写。`" type="warning" :closable="false"/>
         <div class="tariff-fields">
           <el-form-item label="开始日期"><el-date-picker v-model="draft.start_date" type="date" :editable="false" value-format="YYYY-MM-DD" placeholder="选择开始日期"/></el-form-item>
-          <el-form-item label="结束日期"><el-date-picker v-model="draft.end_date" type="date" :disabled="longTerm" :editable="false" value-format="YYYY-MM-DD" placeholder="选择结束日期"/><el-checkbox v-model="longTerm">长期有效</el-checkbox></el-form-item>
+          <el-form-item label="结束日期"><el-date-picker v-model="draft.end_date" type="date" :editable="false" value-format="YYYY-MM-DD" placeholder="选择结束日期"/></el-form-item>
         </div>
         <p class="tariff-hint">包含开始日和结束日；每天使用下一步设置的分时价格。</p>
       </div>
@@ -166,7 +169,8 @@ async function preview() {
           <details class="result-details"><summary>查看详情</summary><p>新价格生效后，新订单及在充订单的后续费用段使用新单价；免费时长和最低收费沿用启动规则。</p><p>当前充电：{{result.currently_charging_orders}} 笔（本次查询快照）</p><p>需衔接旧版本：{{result.replacing_versions.length}} 个；后续计划：{{result.scheduled_versions.length}} 个。</p><p v-for="v in result.replacing_versions" :key="String(v.rule_version_id)">旧版本 {{v.rule_version_id}}：{{String(v.effective_from).replace('T',' ')}} 起</p><p v-for="v in result.scheduled_versions" :key="String(v.rule_version_id)">已有计划 {{v.rule_version_id}}：{{String(v.effective_from).replace('T',' ')}} 起</p></details>
         </section>
       </div>
-      <footer class="plan-actions"><el-button v-if="step>1" :disabled="busy" @click="step--;error=''">{{step===3?'返回修改':'上一步'}}</el-button><span v-else/><el-button v-if="step<3" type="primary" @click="next">下一步</el-button></footer>
+      <el-alert v-if="validationError" class="validation-feedback" :title="validationError" type="warning" :closable="false" show-icon aria-live="assertive"/>
+      <footer class="plan-actions"><el-button v-if="step>1" :disabled="busy" @click="step--;error='';validationError=''">{{step===3?'返回修改':'上一步'}}</el-button><span v-else/><el-button v-if="step<3" type="primary" @click="next">下一步</el-button></footer>
       </el-form>
     </section>
 
@@ -226,4 +230,5 @@ async function preview() {
 
 .tariff-page :deep(.el-select-v2) { width:100%; }
 .tariff-page :deep(.el-select-v2__wrapper) { min-height:44px; background:#f7fafc; border-radius:8px; box-shadow:0 0 0 1px #95aab7 inset; }
+.validation-feedback { margin-top:20px; }
 </style>
