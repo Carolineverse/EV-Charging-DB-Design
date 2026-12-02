@@ -1,6 +1,7 @@
 import json
+from typing import Literal
 from uuid import UUID,uuid4
-from fastapi import APIRouter,Depends,HTTPException
+from fastapi import APIRouter,Depends,HTTPException,Query
 from pydantic import BaseModel,ConfigDict,Field
 from sqlalchemy import text
 from evplatform.services import log_operation
@@ -11,8 +12,43 @@ from evplatform.web.settlement_generation_routes import lock
 from evplatform.web.settlement_supplement_routes import writing
 from evplatform.web.feedback_routes import digest
 from evplatform.web import repair_materials as materials
+from evplatform.web.business_routes import ENGINEER_WORKORDER_SCOPE
+from evplatform.web.service_access import staff_permission,values
 
 router=APIRouter()
+
+
+@router.get('/engineer/parts-replacements')
+def listing(kind:Literal['STRUCTURED','LEGACY']='STRUCTURED',page:int=Query(1,ge=1,le=1000000),
+            work_order_id:int|None=Query(None,gt=0,lt=2**63),
+            account=Depends(staff_permission('PARTS_REPLACEMENT_RECORD','ASSIGNED','R02')),
+            session=Depends(get_session)):
+    if account.scope_for('WORKORDER_VIEW')!='ASSIGNED':raise HTTPException(403,'缺少本人工单查看权限')
+    ready=materials.storage(session)
+    args={'staff':account.staff_id,'actor':account.account_id,'order':work_order_id,'offset':(page-1)*20}
+    base='''FROM dbo.WorkOrder w JOIN dbo.Alarm a ON a.alarm_id=w.alarm_id
+        JOIN dbo.ChargingPile p ON p.pile_id=a.pile_id
+        JOIN dbo.ChargingStation s ON s.station_id=p.station_id '''
+    scope='('+ENGINEER_WORKORDER_SCOPE+') AND (:order IS NULL OR w.work_order_id=:order)'
+    if kind=='STRUCTURED':
+        if not ready:return {'items':[],'total':0,'page':page,'storage_ready':False,'kind':kind}
+        source=base+''' JOIN dbo.WorkOrderRepairSubmission x ON x.work_order_id=w.work_order_id
+            JOIN dbo.WorkOrderPartItem i ON i.submission_id=x.submission_id
+            WHERE x.submitted_by=:actor AND NOT EXISTS(SELECT 1 FROM dbo.WorkOrderRepairSubmission y
+                WHERE y.previous_submission_id=x.submission_id) AND '''+scope
+        select='''SELECT w.work_order_id,w.status work_order_status,p.pile_id,a.gun_id,s.station_name,
+            x.submission_id,x.submitted_at,i.line_number,i.part_name,i.specification,i.quantity,
+            i.replacement_reason,i.replaced_at '''
+        order=' ORDER BY x.submitted_at DESC,x.submission_id,i.line_number'
+    else:
+        source=base+''' WHERE NULLIF(LTRIM(RTRIM(w.parts_replaced)),N'') IS NOT NULL AND '''+scope
+        if ready:source+=' AND NOT EXISTS(SELECT 1 FROM dbo.WorkOrderRepairSubmission x WHERE x.work_order_id=w.work_order_id)'
+        select='''SELECT w.work_order_id,w.status work_order_status,p.pile_id,a.gun_id,s.station_name,
+            w.repaired_at submitted_at,w.parts_replaced '''
+        order=' ORDER BY w.work_order_id DESC'
+    total=session.execute(text('SELECT COUNT(*) '+source),args).scalar_one()
+    rows=session.execute(text(select+source+order+' OFFSET :offset ROWS FETCH NEXT 20 ROWS ONLY'),args).mappings().all()
+    return {'items':[values(r) for r in rows],'total':total,'page':page,'storage_ready':ready,'kind':kind}
 
 
 class Submission(BaseModel):

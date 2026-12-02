@@ -63,7 +63,20 @@ def test_catalog_covers_the_real_permission_dictionary():
     receipt_insert = receipt.split('INSERT dbo.SysPermission(', 1)[1].split('INSERT dbo.RolePermission', 1)[0]
     receipt_codes = set(re.findall(r"\('([A-Z_]+)',N'", receipt_insert))
     assert receipt_codes == {'ENTERPRISE_RECEIPT_REVIEW'}
-    assert catalog_codes == seed_codes() | added_codes | invitation_codes | review_codes | receipt_codes | {'ALARM_VERIFICATION_REVIEW'}
+    coupon = (Path(__file__).parents[2] / 'docs' / 'review' / '车主本人优惠券查看权限_待审批.sql').read_text(encoding='utf-8')
+    coupon_codes = set(re.findall(r"\('([A-Z_]+)',N'", coupon.split('INSERT dbo.SysPermission(',1)[1].split('INSERT dbo.RolePermission',1)[0]))
+    assert coupon_codes == {'COUPON_VIEW_SELF'}
+    assert catalog_codes == seed_codes() | added_codes | invitation_codes | review_codes | receipt_codes | coupon_codes | {'ALARM_VERIFICATION_REVIEW'}
+
+
+def test_coupon_navigation_does_not_expand_wallet_or_other_role_access():
+    principal=replace(account('R04',{'COUPON_VIEW_SELF'}),permissions=(PermissionGrant('COUPON_VIEW_SELF','','','VIEW_SELF','SELF'),))
+    assert any(item['path']=='/driver/coupons' and item['implemented'] for group in build_navigation(principal) for item in group['items'])
+    for role in ('R01','R02','R03','R05'):
+        wrong=replace(principal,role_code=role)
+        assert not any(item['key']=='coupons-self' for group in build_navigation(wrong) for item in group['items'])
+    wallet=account('R04',{'BALANCE_VIEW'})
+    assert not any(item['key']=='coupons-self' for group in build_navigation(wallet) for item in group['items'])
 
 
 def test_navigation_only_returns_granted_role_pages():

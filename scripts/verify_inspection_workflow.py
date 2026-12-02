@@ -12,7 +12,7 @@ from create_difference_acceptance_fixture import original_rows,assert_original_r
 
 
 def run():
-    os.environ.update(EV_INSPECTIONS_ENABLED='1',EV_ALARM_CHECKS_ENABLED='1',EV_CUSTOMER_FEEDBACK_ENABLED='1');engine=create_engine_from_env()
+    os.environ.update(EV_INSPECTIONS_ENABLED='1',EV_INSPECTION_RECHECK_ENABLED='1',EV_ALARM_CHECKS_ENABLED='1',EV_CUSTOMER_FEEDBACK_ENABLED='1');engine=create_engine_from_env()
     with engine.connect() as c:
         assert c.execute(text('SELECT DB_NAME()')).scalar_one()=='EV_WEB_TEST'
         before=original_rows(c);accounts=dict(c.execute(text('SELECT username,account_id FROM dbo.SysAccount')).all())
@@ -42,6 +42,38 @@ def run():
                 first=call('POST','',json=body)['asset_case_id'];assert call('POST','',json=body)['is_idempotent']
                 call('POST','',409,json={**body,'evidence':'同编号不同材料'})
                 second=call('POST','',json={**body,'request_id':str(uuid4()),'result':'INCOMPLETE','reason':'设备被占用，未完成检查'})['asset_case_id']
+                original=dict(call('GET',f'/{second}')['record'])
+                context=call('GET',f'/{second}/recheck');assert context['can_recheck']
+                continuation={**body,'request_id':str(uuid4()),'previous_case_id':second,'previous_hash':context['source_hash'],
+                    'continuation_reason':'设备已结束使用，补做剩余检查','inspected_at':context['server_time'],
+                    'result':'INCOMPLETE','reason':'进一步检查发现需要打开机柜，等待现场许可'}
+                call('POST','',422,json={**continuation,'continuation_reason':' '})
+                call('POST','',422,json={**continuation,'inspected_at':(now-timedelta(days=1)).isoformat()})
+                call('POST','',409,json={**continuation,'previous_hash':'0'*64})
+                with patch.dict(os.environ,EV_INSPECTION_RECHECK_ENABLED='0'):
+                    call('POST','',503,json=continuation)
+                from evplatform.web import inspection_routes
+                real_log=inspection_routes.log_operation
+                def fail_relation(*args,**kwargs):
+                    if args[4]=='INSPECTION_RECHECK':raise RuntimeError('relation audit failed')
+                    return real_log(*args,**kwargs)
+                before_count=c.execute(text('SELECT COUNT(*) FROM dbo.DeviceInspectionEvidence')).scalar_one()
+                with patch('evplatform.web.inspection_routes.log_operation',side_effect=fail_relation):call('POST','',500,json=continuation)
+                assert c.execute(text('SELECT COUNT(*) FROM dbo.DeviceInspectionEvidence')).scalar_one()==before_count
+                third=call('POST','',json=continuation)['asset_case_id'];assert call('POST','',json=continuation)['is_idempotent']
+                call('POST','',409,json={**continuation,'request_id':str(uuid4())})
+                assert call('GET',f'/{second}')['record']==original
+                assert call('GET',f'/{second}')['next_case_id']==third
+                assert not call('GET',f'/{second}/recheck')['can_recheck']
+                later=call('GET',f'/{third}/recheck')
+                fourth=call('POST','',json={**continuation,'request_id':str(uuid4()),'previous_case_id':third,
+                    'previous_hash':later['source_hash'],'inspected_at':later['server_time'],'result':'NORMAL','reason':'',
+                    'evidence':'取得现场许可后完成机柜与接线检查，未发现异常'})['asset_case_id']
+                assert call('GET',f'/{fourth}')['previous_case_id']==third
+                assert call('GET',f'/{fourth}')['continuation_reason']==continuation['continuation_reason']
+                assert not call('GET',f'/{fourth}/recheck')['can_recheck']
+                assert c.execute(text('SELECT status FROM dbo.DeviceAssetCase WHERE asset_case_id=:id'),{'id':second}).scalar_one()=='SUBMITTED'
+                print('PASS incomplete recheck chain, prior evidence retained, future/backward/hash/blank checks, disabled gate, duplicate and relation-audit rollback')
                 abnormal=call('POST','',json={**body,'request_id':str(uuid4()),'result':'ABNORMAL','reason':'设备接口异常，需要故障核实'})['asset_case_id']
                 pending=c.execute(text('''INSERT dbo.Alarm(pile_id,alarm_code,alarm_level,alarm_description,alarm_source,occurred_at,status)
                     OUTPUT inserted.alarm_id SELECT TOP(1) :pile,d.alarm_code,d.default_level,N'巡检关联隔离回滚验收','MANUAL_ENTRY',SYSDATETIME(),'PENDING_VERIFY'

@@ -259,5 +259,14 @@ code { padding: 3px 7px; border-radius: 5px; background: #eef2ef; color: #42544a
 .charge-stats { display:grid; grid-template-columns:repeat(3,1fr); margin:40px 0; }.charge-stats article { display:flex; align-items:center; flex-direction:column; gap:14px; padding:10px; border-right:1px solid var(--line); }.charge-stats article:last-child { border:0; }.charge-stats strong { font-size:32px; font-weight:600; font-variant-numeric:tabular-nums; }.charge-stats small { font-size:15px; font-weight:400; }.charge-stats span { font-size:13px; color:var(--muted); }
 .charge-actions { display:flex; justify-content:center; gap:16px; align-items:center; margin:30px 0; }.charge-pay { background:#147e72; color:white; border-radius:8px; padding:12px 24px; font-size:14px; }.charge-session > .muted { text-align:center; font-size:12px; }
 .charge-events { margin-top:24px; padding:28px 36px; }.charge-events h3 { font-size:17px; margin:0 0 20px; }.charge-command { display:flex; gap:24px; justify-content:space-between; font-size:13px; border-bottom:1px solid var(--line); padding:16px 0; }.charge-command strong { font-weight:500; }.charge-events summary { cursor:pointer; font-size:13px; color:var(--muted); padding:20px 0 8px; }.charge-records { margin-top:24px; }
+@media(max-width:720px) {
+  .portal-personal .sidebar { gap:0; padding:0 12px; }
+  .portal-personal .brand { order:0; padding:14px 6px; }
+  .portal-personal .personal-account { order:1; margin-left:auto; gap:8px; font-size:13px; }
+  .portal-personal .navigation { order:2; flex:0 0 100%; min-width:0; max-width:100%; max-height:60px; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; padding-bottom:5px; scrollbar-width:thin; scrollbar-color:#9fb9bc #eef3f4; }
+  .portal-personal .navigation>.el-sub-menu { flex:0 0 auto; }
+  .portal-personal .navigation .el-menu--inline { flex-wrap:nowrap; }
+  .portal-personal .navigation .el-menu-item { flex-shrink:0; height:46px; line-height:46px; }
+}
 @media(max-width:850px) { .charge-start-grid { grid-template-columns:1fr; }.charge-heading { align-items:flex-start; }.charge-heading h1 { font-size:25px; }.charge-heading > a { white-space:nowrap; font-size:12px; }.charge-stats strong { font-size:23px; }.charge-session,.charge-events { padding:22px 18px; } }
 @media(max-width:480px) { .charge-stats { gap:8px; }.charge-stats strong { font-size:18px; }.charge-stats small { font-size:11px; }.charge-stats article { padding:8px 3px; }.charge-start-grid .panel { padding:22px 18px; }.charge-heading { flex-direction:column; gap:8px; } }

@@ -42,7 +42,7 @@ _MENU_GROUPS = (
             {"key": "alarms", "label": "待处理告警", "permission": "ALARM_VIEW", "actions": ("ALARM_HANDLE", "ALARM_CREATE_MANUAL", "WORKORDER_DISPATCH"), "path": "/alarms", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED", "R03": "ASSIGNED"}},
             {"key": "workorders", "label": "维修工单", "permission": "WORKORDER_VIEW", "actions": ("WORKORDER_ACCEPT", "WORKORDER_UPDATE", "WORKORDER_URGE", "WORKORDER_REASSIGN", "WORKORDER_REVIEW"), "path": "/workorders", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED"}},
             {"key": "inspections", "label": "日常巡检", "permission": "INSPECTION_RECORD", "roles":("R02",), "path":"/inspections", "ready_scopes":{"R02":"ASSIGNED"}},
-            {"key":"parts-replacements","label":"备件更换记录","permission":"PARTS_REPLACEMENT_RECORD"},
+            {"key":"parts-replacements","label":"备件更换记录","permission":"PARTS_REPLACEMENT_RECORD","requires_scopes":{"WORKORDER_VIEW":"ASSIGNED"},"roles":("R02",),"path":"/parts-replacements","ready_scopes":{"R02":"ASSIGNED"}},
             {"key": "staff-stations", "label": "员工场站分配", "permission": "STAFF_STATION_MANAGE", "path": "/staff-stations", "ready_scopes": {"R01":"ALL"}},
             {"key": "duty", "label": "工程师值班", "permission": "DUTY_MANAGE", "path": "/duties", "ready_scopes": {"R01":"ALL"}},
             {"key": "assignments", "label": "业务事项分派", "permission": "ASSIGNMENT_MANAGE", "path":"/service-assignments", "ready_scopes":{"R01":"ALL"}},
@@ -91,6 +91,7 @@ _MENU_GROUPS = (
         "items": (
             {"key":"fleet-invitations-self","label":"车队邀请","permission":"FLEET_INVITATION_VIEW","actions":("FLEET_INVITATION_RESPOND",),"path":"/fleet-invitations","ready_scopes":{"R04":"SELF"}},
             {"key": "vehicles", "label": "我的车辆", "permission": "VEHICLE_MANAGE_SELF"},
+            {"key":"coupons-self","label":"我的优惠券","permission":"COUPON_VIEW_SELF","roles":("R04",),"path":"/coupons","ready_scopes":{"R04":"SELF"}},
             {"key": "wallet", "label": "账户余额", "permission": "BALANCE_VIEW", "actions": ("WALLET_RECHARGE",), "path": "/wallet", "ready_scopes": {"R04": "SELF"}},
             {"key": "personal-invoice-apply", "label": "发票服务", "permission": "INVOICE_APPLY", "path": "/personal-invoices", "roles": ("R04",), "ready_scopes": {"R04": "SELF"}},
         ),

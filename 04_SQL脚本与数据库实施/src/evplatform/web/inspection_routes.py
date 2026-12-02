@@ -2,7 +2,7 @@
 import json
 import os
 from uuid import UUID
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,model_validator
 from fastapi import APIRouter,Depends,HTTPException,Query
 from sqlalchemy import text
 from evplatform.services import log_operation
@@ -28,6 +28,37 @@ def enabled(s):
     return os.getenv('EV_INSPECTIONS_ENABLED')=='1' and storage(s) and s.execute(text('SELECT DB_NAME()')).scalar_one()=='EV_WEB_TEST'
 
 
+def recheck_enabled(s):
+    return enabled(s) and os.getenv('EV_INSPECTION_RECHECK_ENABLED')=='1'
+
+
+def inspection_record(session,key,account):
+    if not storage(session):raise HTTPException(503,'巡检记录尚未安装')
+    row=session.execute(text('''SELECT c.*,e.inspected_at,e.inspection_result,e.reason,s.station_name
+        FROM dbo.DeviceAssetCase c WITH(HOLDLOCK)
+        JOIN dbo.DeviceInspectionEvidence e WITH(HOLDLOCK) ON e.asset_case_id=c.asset_case_id
+        JOIN dbo.ChargingPile p ON p.pile_id=c.pile_id JOIN dbo.ChargingStation s ON s.station_id=p.station_id
+        WHERE c.asset_case_id=:id AND c.submitted_by=:actor AND c.case_type='INSPECTION' AND '''+SCOPE),
+        {'id':key,'actor':account.account_id,'staff':account.staff_id}).mappings().one_or_none()
+    if row is None:raise HTTPException(404,'巡检不存在或不在本人当前范围')
+    return dict(row)
+
+
+def relations(session,key,account):
+    logs=session.execute(text('''SELECT object_id,after_data FROM dbo.OperationLog WITH(HOLDLOCK)
+        WHERE object_type='Inspection' AND action_code='INSPECTION_RECHECK' AND actor_account_id=:actor
+        AND (object_id=:id OR JSON_VALUE(after_data,'$.new_case_id')=:id)'''),
+        {'id':str(key),'actor':account.account_id}).mappings().all()
+    previous=[];following=[];explanation=None
+    for event in logs:
+        value=json.loads(event['after_data'])
+        if str(value['new_case_id'])==str(key):previous.append(value['previous_case_id']);explanation=value['continuation_reason']
+        if event['object_id']==str(key):following.append(value['new_case_id'])
+    if len(previous)>1 or len(following)>1:raise HTTPException(409,'巡检续检关联存在分叉，请先核实')
+    return {'previous_case_id':str(previous[0]) if previous else None,'next_case_id':str(following[0]) if following else None,
+        'continuation_reason':explanation}
+
+
 @router.get('/engineer/inspections/options')
 def options(account=Depends(ENGINEER),session=Depends(get_session)):
     rows=session.execute(text('''SELECT p.pile_id,s.station_name,g.gun_id FROM dbo.ChargingPile p
@@ -50,11 +81,40 @@ def listing(page:int=Query(1,ge=1,le=1000000),account=Depends(ENGINEER),session=
             AND l.object_id=CONVERT(varchar(30),c.asset_case_id) AND l.action_code='INSPECTION_CLOSE') THEN 1 ELSE 0 END has_closure,
         (SELECT COUNT(*) FROM dbo.DeviceInspectionAlarm a WHERE a.asset_case_id=c.asset_case_id) linked_alarms '''+
         source+' ORDER BY c.submitted_at DESC,c.asset_case_id DESC OFFSET :offset ROWS FETCH NEXT 20 ROWS ONLY'),args).mappings().all()
-    return {'items':[values(r) for r in rows],'total':count,'page':page,'storage_ready':True}
+    return {'items':[dict(values(r),**relations(session,r['asset_case_id'],account)) for r in rows],
+        'total':count,'page':page,'storage_ready':True,'recheck_enabled':recheck_enabled(session)}
+
+
+@router.get('/engineer/inspections/{key}')
+def inspection_detail(key:int,account=Depends(ENGINEER),session=Depends(get_session)):
+    row=inspection_record(session,key,account)
+    return {'record':values(row),**relations(session,key,account)}
+
+
+@router.get('/engineer/inspections/{key}/recheck')
+def recheck_options(key:int,account=Depends(ENGINEER),session=Depends(get_session)):
+    row=inspection_record(session,key,account);related=relations(session,key,account)
+    issues=[]
+    if row['inspection_result']!='INCOMPLETE' or row['status']!='SUBMITTED':issues.append('仅未完成检查可以继续检查')
+    if related['next_case_id']:issues.append('已有下一次检查，请从最新未完成记录继续')
+    return {'record':values(row),**related,'issues':issues,'source_hash':digest(row),
+        'server_time':session.execute(text('SELECT SYSDATETIME()')).scalar_one(),
+        'can_recheck':recheck_enabled(session) and not issues}
 
 
 class Submission(InspectionSubmission):
     request_id:UUID
+    previous_case_id:int|None=Field(default=None,gt=0,lt=2**63)
+    continuation_reason:str=Field(default='',max_length=300)
+    previous_hash:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
+
+    @model_validator(mode='after')
+    def continuation(self):
+        if self.previous_case_id is not None and (not self.continuation_reason or not self.previous_hash):
+            raise ValueError('继续检查必须填写续检说明并核对原记录')
+        if self.previous_case_id is None and (self.continuation_reason or self.previous_hash):
+            raise ValueError('独立巡检不能填写续检关联信息')
+        return self
 
 
 @router.post('/engineer/inspections')
@@ -62,6 +122,7 @@ def submit(body:Submission,account=Depends(ENGINEER),session=Depends(get_session
     if not enabled(session):raise HTTPException(503,'巡检提交尚未启用')
     with writing(session):
         lock(session,'inspection-request:'+str(body.request_id))
+        if body.previous_case_id is not None:lock(session,'inspection-case:'+str(body.previous_case_id))
         session.execute(text('SELECT pile_id FROM dbo.ChargingPile WITH(UPDLOCK,HOLDLOCK) WHERE pile_id=:pile'),{'pile':body.pile_id}).one_or_none()
         pile=session.execute(text('SELECT p.pile_id FROM dbo.ChargingPile p WHERE p.pile_id=:pile AND '+SCOPE),{'pile':body.pile_id,'staff':account.staff_id}).scalar_one_or_none()
         if pile is None:raise HTTPException(404,'设备不存在或不在本人负责场站')
@@ -72,12 +133,20 @@ def submit(body:Submission,account=Depends(ENGINEER),session=Depends(get_session
             ON l.object_type='Inspection' AND l.object_id=CONVERT(varchar(30),c.asset_case_id) AND l.action_code='INSPECTION_SUBMIT'
             WHERE e.request_id=:request'''),{'request':str(body.request_id)}).mappings().one_or_none()
         if prior:
-            if prior['submitted_by']!=account.account_id or not prior['after_data'] or json.loads(prior['after_data'])!=body.model_dump(mode='json'):
+            if prior['submitted_by']!=account.account_id or not prior['after_data'] or Submission.model_validate(json.loads(prior['after_data'])).model_dump(mode='json')!=body.model_dump(mode='json'):
                 raise HTTPException(409,'请求编号已用于其他提交')
             return {'asset_case_id':str(prior['asset_case_id']),'is_idempotent':True}
         now=session.execute(text('SELECT SYSDATETIME()')).scalar_one()
         try:validate_occurrence(body.inspected_at,now)
         except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        if body.previous_case_id is not None:
+            if not recheck_enabled(session):raise HTTPException(503,'巡检续检尚未启用')
+            previous=inspection_record(session,body.previous_case_id,account)
+            if previous['inspection_result']!='INCOMPLETE' or previous['status']!='SUBMITTED':raise HTTPException(409,'仅未完成检查可以继续检查')
+            if relations(session,body.previous_case_id,account)['next_case_id']:raise HTTPException(409,'已有下一次检查，请刷新后查看')
+            if previous['pile_id']!=body.pile_id or previous['gun_id']!=body.gun_id:raise HTTPException(409,'继续检查必须沿用原设备和充电枪')
+            if body.inspected_at<previous['inspected_at']:raise HTTPException(422,'本次检查时间不能早于上次检查')
+            if digest(previous)!=body.previous_hash:raise HTTPException(409,'原巡检记录已变化，请重新核对')
         key=session.execute(text('''INSERT dbo.DeviceAssetCase(pile_id,gun_id,case_type,submitted_by,submitted_at,details,status)
             OUTPUT inserted.asset_case_id VALUES(:pile,:gun,'INSPECTION',:actor,SYSDATETIME(),:details,:status)'''),
             {'pile':body.pile_id,'gun':body.gun_id,'actor':account.account_id,'details':body.evidence,
@@ -86,6 +155,10 @@ def submit(body:Submission,account=Depends(ENGINEER),session=Depends(get_session
             VALUES(:key,:request,:at,:result,:reason)'''),{'key':key,'request':str(body.request_id),'at':body.inspected_at,'result':body.result,'reason':body.reason})
         log_operation(session,'C','Inspection',key,'INSPECTION_SUBMIT',actor_account_id=account.account_id,
             after_data=json.dumps(body.model_dump(mode='json'),ensure_ascii=False))
+        if body.previous_case_id is not None:
+            log_operation(session,'C','Inspection',body.previous_case_id,'INSPECTION_RECHECK',actor_account_id=account.account_id,
+                after_data=json.dumps({'request_id':str(body.request_id),'previous_case_id':str(body.previous_case_id),
+                    'new_case_id':str(key),'continuation_reason':body.continuation_reason,'source_hash':body.previous_hash},ensure_ascii=False))
         session.commit()
         return {'asset_case_id':str(key),'is_idempotent':False}
 

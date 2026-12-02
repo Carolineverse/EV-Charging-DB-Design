@@ -18,6 +18,16 @@ beforeEach(() => {
 })
 
 describe('application entry routing', () => {
+  it('does not grant coupon or parts pages through unrelated wallet and workorder menus', async () => {
+    auth.token='test-token';auth.user={role_code:'R04'}
+    auth.groups=[{group:'个人服务',items:[{path:'/driver/wallet'}]}]
+    await router.push('/driver/coupons')
+    expect(router.currentRoute.value.path).toBe('/403')
+    auth.user={role_code:'R02'}
+    auth.groups=[{group:'设备运维',items:[{path:'/engineer/workorders'}]}]
+    await router.push('/engineer/parts-replacements')
+    expect(router.currentRoute.value.path).toBe('/403')
+  })
   it('denies late-order and supplement pages through an unrelated ledger menu', async () => {
     auth.token='test-token';auth.user={role_code:'R03'}
     auth.groups=[{group:'财务结算',items:[{path:'/service/settlements'}]}]
