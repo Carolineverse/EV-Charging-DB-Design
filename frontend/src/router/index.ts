@@ -32,6 +32,7 @@ const router = createRouter({
         {path:'settlement-assignments',component:()=>import('../views/SettlementAssignmentView.vue'),meta:{title:'结算生成分派',parentPage:'service-assignments'}},
         {path:'settlement-preview',component:()=>import('../views/SettlementPreviewView.vue'),meta:{title:'结算生成预览',parentPage:'settlements'}},
         {path:'settlements/:id(\\d+)',component:()=>import('../views/SettlementDetailView.vue'),meta:{title:'结算核对',parentPage:'settlements'}},
+        {path:'settlements/:id(\\d+)/confirmation',component:()=>import('../views/SettlementConfirmationView.vue'),meta:{title:'结算终审',parentPage:'settlements'}},
         { path:'price-reviews/:id/publication', component:()=>import('../views/PricePublicationView.vue'), meta:{title:'发布前核对',parentPage:'price-reviews'} },
         { path:'price-reviews', component:()=>import('../views/PriceReviewView.vue'), meta:{title:'价格调整审批'} },
         { path:'price-reviews/:id', component:()=>import('../views/PriceReviewView.vue'), meta:{title:'价格审核详情',parentPage:'price-reviews'} },

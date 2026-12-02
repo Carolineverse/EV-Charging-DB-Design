@@ -18,6 +18,21 @@ beforeEach(() => {
 })
 
 describe('application entry routing', () => {
+  it('recognizes final review under the existing settlement ledger grant', () => {
+    for(const portal of ['admin','service']){
+      const route=router.resolve(`/${portal}/settlements/53/confirmation`)
+      expect(route.meta.parentPage).toBe('settlements')
+      expect(route.meta.title).toBe('结算终审')
+    }
+  })
+
+  it('denies final review when the account has no settlement ledger grant', async () => {
+    auth.token='test-token';auth.user={role_code:'R03'}
+    auth.groups=[{group:'工作台',items:[{path:'/service/dashboard'}]}]
+    await router.push('/service/settlements/53/confirmation')
+    expect(router.currentRoute.value.path).toBe('/403')
+  })
+
   it('recognizes settlement details under the existing ledger permission', () => {
     for(const portal of ['admin','service']){
       const route=router.resolve(`/${portal}/settlements/5`)

@@ -48,7 +48,7 @@ onMounted(()=>load());watch(()=>route.params.id,()=>{section.value='orders';void
 </script>
 <template>
  <div class="settlement-detail" v-loading="busy">
-  <header class="plan-header"><div><h1>{{selected?'订单来源对比':'结算核对'}}</h1></div><el-button @click="selected?selected=null:$router.push(`/${portalBase(auth.user!.role_code)}/settlements`)">{{selected?'返回明细':'返回台账'}}</el-button></header>
+  <header class="plan-header"><div><h1>{{selected?'订单来源对比':'结算核对'}}</h1></div><div><el-button v-if="data&&!selected" type="primary" @click="$router.push(`/${portalBase(auth.user!.role_code)}/settlements/${route.params.id}/confirmation`)">终审核对</el-button><el-button @click="selected?selected=null:$router.push(`/${portalBase(auth.user!.role_code)}/settlements`)">{{selected?'返回明细':'返回台账'}}</el-button></div></header>
   <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
   <section v-if="data && !selected" class="panel summary-panel">
    <header class="summary-heading"><h2>{{data.summary.station_name}}</h2><el-tag :type="settlementStatus(data.summary.status).type">{{settlementStatus(data.summary.status).label}}</el-tag></header>
