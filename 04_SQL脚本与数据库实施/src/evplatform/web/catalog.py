@@ -30,7 +30,7 @@ _MENU_GROUPS = (
             {"key": "promotion-review", "label": "活动审核", "permission": "PROMOTION_REVIEW"},
             {"key": "promotion-create", "label": "创建活动", "permission": "PROMOTION_CREATE"},
             {"key": "promotion-issue", "label": "发放优惠券", "permission": "PROMOTION_ISSUE"},
-            {"key": "price-adjustments", "label": "价格调整审批", "permission": "PRICE_ADJUST_APPROVE"},
+            {"key": "price-adjustments", "label": "价格调整审批", "permission": "PRICE_ADJUST_APPROVE", "roles":("R01",), "path":"/price-reviews", "ready_scopes":{"R01":"ALL"}},
         ),
     },
     {

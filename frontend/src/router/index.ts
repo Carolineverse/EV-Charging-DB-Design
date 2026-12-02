@@ -26,6 +26,8 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        { path:'price-reviews', component:()=>import('../views/PriceReviewView.vue'), meta:{title:'价格调整审批'} },
+        { path:'price-reviews/:id', component:()=>import('../views/PriceReviewView.vue'), meta:{title:'价格审核详情',parentPage:'price-reviews'} },
         { path: 'tariffs', component: () => import('../views/TariffView.vue'), meta: { title: '计费规则' } },
         { path: '', component: () => import('../views/DashboardView.vue'), meta: { title: '账号工作区', accountHome: true } },
         { path: 'dashboard', component: () => import('../views/DashboardView.vue'), meta: { title: '工作台' } },

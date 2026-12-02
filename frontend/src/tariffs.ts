@@ -1,0 +1,2 @@
+export type Price={electricity:string;service:string;total:string}
+export type Comparison={draft_id:string;revision:string;baseline_hash:string;station_name:string;start_date:string;end_date:string;reason:string;checked_at:string;baseline_version:string|null;baseline_issue:string|null;rows:{start:string;end:string;old:Price|null;new:Price;delta:string|null;issue:string|null}[];fees:{old_free_minutes:number|null;old_minimum:string|null;new_free_minutes:number;new_minimum:string};errors:string[];publication_warnings?:string[];validation_passed:boolean}

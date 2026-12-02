@@ -102,9 +102,10 @@ def validate_coverage(periods):
 
 @router.get('/admin/tariffs/options')
 def options(account=Depends(ACCESS), session=Depends(get_session)):
+    from evplatform.web.tariff_review_routes import ready
     now = session.execute(text('SELECT SYSDATETIME()')).scalar_one()
     stations = session.execute(text("SELECT station_id,station_name,status FROM dbo.ChargingStation ORDER BY station_id")).mappings().all()
-    return {'server_time': now, 'stations': [dict(r) for r in stations], 'draft_storage_enabled': storage_ready(session)}
+    return {'server_time': now, 'stations': [dict(r) for r in stations], 'draft_storage_enabled': storage_ready(session),'review_enabled':ready(session)}
 
 
 def storage_ready(session):
@@ -129,6 +130,7 @@ def saved_row(row):
 @router.get('/admin/tariffs/drafts')
 def list_drafts(page:int=Query(1,ge=1), size:int=Query(20,ge=1,le=100),
                 account=Depends(ACCESS), session=Depends(get_session)):
+    from evplatform.web.tariff_review_routes import ready,request_row,current_state
     require_storage(session)
     total=session.execute(text('SELECT COUNT(*) FROM dbo.PublicTariffDraft')).scalar_one()
     rows=session.execute(text("""SELECT d.draft_id,s.station_name,d.updated_at,a.username updated_by,
@@ -138,7 +140,15 @@ def list_drafts(page:int=Query(1,ge=1), size:int=Query(20,ge=1,le=100),
         JOIN dbo.SysAccount a ON a.account_id=d.updated_by
         ORDER BY d.updated_at DESC,d.draft_id OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY"""),
         {'offset':(page-1)*size,'size':size}).mappings().all()
-    return {'total':total,'items':[{**dict(r),'draft_id':str(r['draft_id'])} for r in rows]}
+    reviews_on=ready(session)
+    items=[]
+    for row in rows:
+        item={**dict(row),'draft_id':str(row['draft_id']),'review_state':'DRAFT'}
+        if reviews_on:
+            latest=session.execute(text('SELECT TOP(1) request_id FROM dbo.TariffReviewRequest WHERE draft_id=:id ORDER BY submitted_at DESC,request_id DESC'),{'id':str(row['draft_id'])}).scalar_one_or_none()
+            if latest is not None:item['review_state']=current_state(session,request_row(session,latest))
+        items.append(item)
+    return {'total':total,'items':items}
 
 
 @router.get('/admin/tariffs/drafts/{draft_id}')
@@ -207,10 +217,12 @@ def preview(body: Draft, account=Depends(ACCESS), session=Depends(get_session)):
         errors.append('已有公共版本重叠，须先人工核实')
     if future:
         errors.append('已有同时或更晚生效的版本，不能直接覆盖其发布计划')
+    publication_warnings=[]
     if window_end and len([v for v in versions if v['effective_from']==window_end and (v['effective_to'] is None or v['effective_to']>window_end)]) != 1:
-        errors.append('结束日期之后尚无唯一接续价格计划；可保存草稿，发布前须补齐')
+        publication_warnings.append('结束日期之后尚无唯一接续价格计划；可保存草稿，发布前须补齐')
+        errors.extend(publication_warnings)
     charging = session.execute(text("SELECT COUNT(*) FROM dbo.ChargingOrder WHERE opening_station_id=:id AND status='CHARGING'"), {'id':body.station_id}).scalar_one()
-    return {'server_time':now, 'effective_to':window_end, 'errors':errors, 'validation_passed':not errors,
+    return {'server_time':now, 'effective_to':window_end, 'errors':errors, 'publication_warnings':publication_warnings, 'validation_passed':not errors,
             'replacing_versions':replacing, 'scheduled_versions':future, 'currently_charging_orders':charging,
             'publication_enabled':False,
             'notice':'此处仅预览，不保存或发布。生效后的新订单及仍在充电订单的后续费用段使用新单价；免费时长和起步金额沿用各订单启动规则。当前充电数量为查询快照，不能预测届时实际数量。'}
@@ -218,6 +230,7 @@ def preview(body: Draft, account=Depends(ACCESS), session=Depends(get_session)):
 
 @router.get('/admin/tariffs/drafts/{draft_id}/comparison')
 def comparison(draft_id:UUID, account=Depends(ACCESS), session=Depends(get_session)):
+    from evplatform.web.tariff_review_routes import baseline_hash
     require_storage(session)
     row=session.execute(text('SELECT * FROM dbo.PublicTariffDraft WITH (HOLDLOCK) WHERE draft_id=:id'),{'id':str(draft_id)}).mappings().one_or_none()
     if row is None:raise HTTPException(404,'草稿不存在')
@@ -248,9 +261,9 @@ def comparison(draft_id:UUID, account=Depends(ACCESS), session=Depends(get_sessi
     comparison_errors=list(checks['errors'])
     if baseline_issue:comparison_errors.append(baseline_issue)
     comparison_errors.extend(f"{r['start']}—{r['end']}：{r['issue']}" for r in rows if r['issue'])
-    return {'draft_id':str(draft_id),'revision':bytes(row['revision']).hex().upper(),'station_name':station,
+    return {'draft_id':str(draft_id),'revision':bytes(row['revision']).hex().upper(),'baseline_hash':baseline_hash(session,body),'station_name':station,
             'start_date':body.start_date,'end_date':body.end_date,'reason':body.reason,'checked_at':checks['server_time'],
             'baseline_version':str(baseline['rule_version_id']) if baseline else None,'baseline_issue':baseline_issue,
             'rows':rows,'fees':{'old_free_minutes':baseline['free_minutes'] if baseline else None,
               'old_minimum':str(baseline['minimum_amount']) if baseline else None,'new_free_minutes':body.free_minutes,'new_minimum':str(body.minimum_amount)},
-            'errors':comparison_errors,'validation_passed':not comparison_errors,'publication_enabled':False}
+            'errors':comparison_errors,'publication_warnings':checks['publication_warnings'],'validation_passed':not comparison_errors,'publication_enabled':False}
