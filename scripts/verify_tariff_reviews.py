@@ -31,12 +31,12 @@ def verify(trial=False):
                 c.exec_driver_sql(source[source.index(' CREATE TABLE'):source.index(' COMMIT;')])
             else:assert existed is not None
             now=c.execute(text('SELECT SYSDATETIME()')).scalar_one()
-            accounts=dict(c.execute(text("SELECT username,account_id FROM dbo.SysAccount WHERE username IN ('demo_admin_r01','B_DEMO_R01','demo_engineer_r02','demo_settlement_r03','B_DEMO_USER01','B_DEMO_ENT01')")).all())
+            accounts=dict(c.execute(text("SELECT username,account_id FROM dbo.SysAccount WHERE username IN ('demo_admin_r01','demo_price_reviewer_r01','demo_engineer_r02','demo_settlement_r03','B_DEMO_USER01','B_DEMO_ENT01')")).all())
             app=create_app(session_factory=lambda:Session(bind=c,join_transaction_mode='create_savepoint'))
             with TestClient(app) as client:
                 def h(name):
                     token,_=app.state.token_service.create(accounts[name]);return {'Authorization':'Bearer '+token}
-                author,reviewer=h('demo_admin_r01'),h('B_DEMO_R01')
+                author,reviewer=h('demo_admin_r01'),h('demo_price_reviewer_r01')
                 body={'station_id':'QH_SIM_ST','effective_from':(now+timedelta(days=2)).strftime('%Y-%m-%dT00:00:00'),
                     'start_date':(now+timedelta(days=2)).date().isoformat(),'end_date':(now+timedelta(days=2)).date().isoformat(),
                     'free_minutes':0,'minimum_amount':'1.00','reason':'价格审核回滚验收',
