@@ -2,7 +2,7 @@
 import {onMounted,ref,watch} from 'vue'
 import {useRoute} from 'vue-router'
 import {request} from '../api'
-import {displayCell} from '../status'
+import {displayCell,settlementStatus} from '../status'
 import {useAuthStore} from '../stores/auth'
 import {portalBase} from '../access'
 const route=useRoute(),auth=useAuthStore()
@@ -10,7 +10,6 @@ type Section='orders'|'differences'|'carryovers'
 type Row=Record<string,unknown>
 type Result={summary:Row;items:Row[];total:number;page:number;size:number;notice:string}
 const section=ref<Section>('orders'),data=ref<Result|null>(null),busy=ref(false),error=ref('')
-const states:Record<string,string>={'0':'待对账','1':'已确认待补票','2':'已完成','3':'已作废（预留）'}
 const differenceStates:Record<string,string>={'0':'待处理','1':'处理中','2':'已关闭','3':'已驳回'}
 const differenceTypes:Record<string,string>={'1':'电量不符','2':'价格不符','3':'支付失败','4':'退款调整'}
 const columns={
@@ -42,7 +41,7 @@ onMounted(()=>load());watch(()=>route.params.id,()=>{section.value='orders';void
   <header class="page-intro"><div><h1>结算核对</h1><p class="muted">查看生成时快照与当前来源，保留历史金额。</p></div><div><el-button :disabled="busy" @click="load()">刷新</el-button> <router-link :to="`/${portalBase(auth.user!.role_code)}/settlements`">返回台账</router-link></div></header>
   <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
   <section v-if="data" class="panel">
-   <div class="summary-title"><h2>{{data.summary.station_name}} · {{data.summary.period_month}}</h2><el-tag>{{states[String(data.summary.status)]??'未知状态'}}</el-tag></div>
+   <div class="summary-title"><h2>{{data.summary.station_name}} · {{data.summary.period_month}}</h2><el-tag :type="settlementStatus(data.summary.status).type">{{settlementStatus(data.summary.status).label}}</el-tag></div>
    <p class="muted">结算单 {{data.summary.settlement_id}} · {{data.summary.operator_name}}</p>
    <dl class="amounts"><div v-for="[key,label] in [['gross_amount','结算基数'],['platform_fee','平台服务费'],['adjustment_amount','本单调整'],['carryover_amount','已计入跨期调整'],['payable_amount','应结金额']]" :key="key"><dt>{{label}} / 元</dt><dd>{{data.summary[key]}}</dd></div></dl>
    <p class="muted">应结金额 = 结算基数 − 平台服务费 + 本单调整 + 已计入跨期调整。</p>

@@ -8,6 +8,16 @@ export const statusLabels: Record<string, string> = {
   OFFLINE: '离线', UNKNOWN: '未知', DC_FAST: '直流快充', AC_SLOW: '交流慢充',
 }
 
+export function settlementStatus(value: unknown): {label:string;type:'warning'|'primary'|'success'|'info'} {
+  const states:Record<string,{label:string;type:'warning'|'primary'|'success'|'info'}>={
+    '0':{label:'待对账',type:'warning'},
+    '1':{label:'已确认待补票',type:'primary'},
+    '2':{label:'已完成',type:'success'},
+    '3':{label:'已作废',type:'info'},
+  }
+  return states[String(value)]??{label:'状态待核实',type:'info'}
+}
+
 export function displayCell(value: unknown, key: string): string {
   if (value === null || value === undefined) return '—'
   const label = String(value)

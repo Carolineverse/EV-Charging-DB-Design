@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { request } from '../api'
 import type { Page } from '../types'
 import { useAuthStore } from '../stores/auth'
-import { displayCell } from '../status'
+import { displayCell, settlementStatus } from '../status'
 import { ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { portalBase } from '../access'
@@ -224,12 +224,12 @@ async function showOrder(id: string) {
     <section v-if="kind==='alarms' && dispatchAlarm" class="panel"><h3>告警 {{ dispatchAlarm }} · 首次派单</h3><p>仅显示在岗、可接单且有该场站有效分配的工程师。</p><el-select v-model="engineer" placeholder="选择工程师"><el-option v-for="item in candidates" :key="item.staff_id" :label="item.staff_name" :value="item.staff_id"/></el-select><el-button type="primary" :disabled="!engineer || saving" @click="dispatch">确认派单</el-button><el-button @click="dispatchAlarm=''">取消</el-button><el-empty v-if="!candidates.length" description="当前没有符合条件的工程师，请核对值班和场站分配"/></section>
     <el-table v-loading="loading" :data="result.items" class="data-table" :empty-text="error ? '数据暂不可用' : '当前范围内暂无记录'">
       <el-table-column v-for="column in config.columns" :key="column.key" :label="column.label" min-width="130" show-overflow-tooltip>
-        <template #default="{ row }">{{ format(row[column.key], column) }}</template>
+        <template #default="{ row }"><el-tag v-if="kind==='settlements' && column.key==='status'" :type="settlementStatus(row.status).type" effect="light">{{settlementStatus(row.status).label}}</el-tag><template v-else>{{ format(row[column.key], column) }}</template></template>
       </el-table-column>
       <el-table-column v-if="kind === 'workorders'" label="操作" width="120">
         <template #default="{ row }"><router-link :to="`/${portalBase(auth.user!.role_code)}/workorders/${row.work_order_id}`" class="text-link">查看详情</router-link></template>
       </el-table-column>
-      <el-table-column v-if="kind==='settlements'" label="操作" width="110"><template #default="{row}"><router-link :to="`/${portalBase(auth.user!.role_code)}/settlements/${row.settlement_id}`">核对明细</router-link></template></el-table-column>
+      <el-table-column v-if="kind==='settlements'" label="操作" width="145"><template #default="{row}"><el-button type="primary" plain size="small" @click="router.push(`/${portalBase(auth.user!.role_code)}/settlements/${row.settlement_id}`)">核对明细</el-button></template></el-table-column>
       <el-table-column v-if="kind==='alarms' && auth.hasPermission('WORKORDER_DISPATCH')" label="派单" width="120"><template #default="{row}"><el-button link type="primary" @click="prepareDispatch(String(row.alarm_id))">首次派单</el-button></template></el-table-column>
       <el-table-column v-if="kind === 'orders'" label="账单" width="120"><template #default="{ row }"><el-button link type="primary" @click="showOrder(String(row.order_id))">费用明细</el-button></template></el-table-column>
       <el-table-column v-if="kind === 'monthlyBills'" label="详情" width="110"><template #default="{row}"><el-button link type="primary" @click="router.push(`/enterprise/monthly-bills/${encodeURIComponent(String(row.enterprise_settlement_id))}`)">核对明细</el-button></template></el-table-column>
