@@ -92,7 +92,7 @@ def inspect(session, settlement_id, account, write=False):
         block('ADJUSTMENT_MISMATCH', '账单调整额与已审核差异合计不一致')
     for diff in differences:
         if diff['status'] in (0, 1):
-            block('PENDING_DIFFERENCE', f"差异#{diff['difference_id']}尚未处理", diff['order_id'], difference_id=diff['difference_id'])
+            block('PENDING_DIFFERENCE', f"差异#{diff['difference_id']}尚未处理", diff['order_id'], refund_id=diff['refund_id'], difference_id=diff['difference_id'])
         elif diff['status'] == 2 and (diff['reviewed_by'] is None or diff['reviewed_by'] == diff['created_by']
             or diff['reviewed_at'] is None or not (diff['operator_evidence'] or '').strip() or not (diff['resolution'] or '').strip()):
             block('DIFFERENCE_EVIDENCE', f"差异#{diff['difference_id']}审核依据不完整", diff['order_id'])

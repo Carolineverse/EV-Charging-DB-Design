@@ -76,7 +76,7 @@ def original_rows(c):
     return result
 
 
-def assert_original_rows(c, before):
+def assert_original_rows(c, before, *, allowed_extra=()):
     assert set(before) == set(c.execute(text('SELECT name FROM sys.tables WHERE is_ms_shipped=0')).scalars())
     additions = {}
     for table, (pk, rows) in before.items():
@@ -87,6 +87,7 @@ def assert_original_rows(c, before):
     allowed = {'Operator', 'ChargingStation', 'ChargingPile', 'ChargingGun', 'BillingRuleVersion', 'BillingRule',
                'OperatorSettlementRate', 'ChargingOrder', 'ChargingMeterSample', 'DeviceReport', 'OrderFeeDetail', 'PaymentRecord',
                'ServiceCaseAssignment', 'SettlementStatement', 'SettlementDetail', 'ReconciliationDifference', 'OperationLog'}
+    allowed |= set(allowed_extra)
     assert set(additions) <= allowed, 'Unexpected additions: ' + repr(set(additions) - allowed)
     return additions
 

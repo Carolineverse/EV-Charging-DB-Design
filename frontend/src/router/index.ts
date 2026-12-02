@@ -26,6 +26,8 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'settlement-refunds',component:()=>import('../views/SettlementRefundView.vue'),meta:{title:'退款结算核对'}},
+        {path:'settlement-refunds/:id(\\d+)',component:()=>import('../views/SettlementRefundView.vue'),meta:{title:'退款核对详情',parentPage:'settlement-refunds'}},
         {path:'settlement-differences',component:()=>import('../views/SettlementDifferenceView.vue'),meta:{title:'结算差异'}},
         {path:'settlement-differences/new',component:()=>import('../views/SettlementDifferenceView.vue'),meta:{title:'登记结算差异',parentPage:'settlement-differences'}},
         {path:'settlement-differences/:id(\\d+)',component:()=>import('../views/SettlementDifferenceView.vue'),meta:{title:'差异详情',parentPage:'settlement-differences'}},

@@ -31,7 +31,8 @@ function next(){
  step.value=2
 }
 function handle(issue:Issue){
- if(issue.code==='PENDING_DIFFERENCE')router.push(`/${prefix.value}/settlement-differences${issue.difference_id?'/'+issue.difference_id:''}`)
+ if(issue.refund_id&&(auth.hasPermission('RECONCILIATION_HANDLE')||auth.hasPermission('SETTLEMENT_ADJUST_APPROVE')))router.push(`/${prefix.value}/settlement-refunds/${issue.refund_id}`)
+ else if(issue.code==='PENDING_DIFFERENCE')router.push(`/${prefix.value}/settlement-differences${issue.difference_id?'/'+issue.difference_id:''}`)
  else router.push(`/${prefix.value}/settlements/${route.params.id}`)
 }
 async function confirm(){
@@ -66,7 +67,7 @@ watch(()=>route.params.id,()=>{evidence.value='';void load()})
     <section v-if="step===1" class="panel review-panel">
      <header><h2>终审核对</h2><el-tag :type="data.blockers.length?'warning':'success'">{{data.blockers.length?`${data.blockers.length}项待处理`:'检查通过'}}</el-tag></header>
      <div class="checks"><span>订单 <b>{{data.order_count}}</b> 笔</span><span>待处理差异 <b>{{data.pending_difference_count}}</b> 笔</span><span>退款 <b>{{data.refunds.length}}</b> 笔</span></div>
-     <div v-if="data.blockers.length" id="review-issues" class="issues"><el-table :data="data.blockers"><el-table-column prop="order_id" label="订单" width="100"/><el-table-column prop="message" label="待处理事项" min-width="240"/><el-table-column label="操作" width="110"><template #default="{row}"><el-button type="primary" link @click="handle(row)">{{row.code==='PENDING_DIFFERENCE'?'查看差异':'查看明细'}}</el-button></template></el-table-column></el-table></div>
+     <div v-if="data.blockers.length" id="review-issues" class="issues"><el-table :data="data.blockers"><el-table-column prop="order_id" label="订单" width="100"/><el-table-column prop="message" label="待处理事项" min-width="240"/><el-table-column label="操作" width="110"><template #default="{row}"><el-button type="primary" link @click="handle(row)">{{row.refund_id?'核对退款':row.code==='PENDING_DIFFERENCE'?'查看差异':'查看明细'}}</el-button></template></el-table-column></el-table></div>
      <section v-if="data.refunds.length" class="refunds"><h3>退款去向</h3><el-table :data="data.refunds"><el-table-column prop="order_id" label="订单" width="100"/><el-table-column prop="refund_no" label="退款流水" min-width="170"/><el-table-column prop="refund_amount" label="退款 / 元" min-width="120"/><el-table-column label="退款状态" width="110"><template #default="{row}">{{refundStatus[row.status]??'待核实'}}</template></el-table-column><el-table-column label="结算扣回" min-width="140"><template #default="{row}"><el-tag :type="row.handled?'success':row.status==='SUCCESS'?'warning':'info'">{{row.handled?'已审核扣回':row.status==='SUCCESS'?'待核实扣回':'暂不计入'}}</el-tag></template></el-table-column></el-table></section>
      <footer><el-button :disabled="busy" @click="load">刷新核对</el-button><el-button v-if="allowed" type="primary" :disabled="busy" @click="next">下一步</el-button></footer>
     </section>

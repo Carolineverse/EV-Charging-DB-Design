@@ -18,6 +18,18 @@ beforeEach(() => {
 })
 
 describe('application entry routing', () => {
+  it('recognizes refund reconciliation under its own granted menu', () => {
+    for(const portal of ['admin','service']){
+      const route=router.resolve(`/${portal}/settlement-refunds/1`)
+      expect(route.meta.parentPage).toBe('settlement-refunds')
+    }
+  })
+  it('does not grant refund handling through settlement viewing alone', async () => {
+    auth.token='test-token';auth.user={role_code:'R03'}
+    auth.groups=[{group:'财务结算',items:[{path:'/service/settlements'}]}]
+    await router.push('/service/settlement-refunds/1')
+    expect(router.currentRoute.value.path).toBe('/403')
+  })
   it('recognizes final review under the existing settlement ledger grant', () => {
     for(const portal of ['admin','service']){
       const route=router.resolve(`/${portal}/settlements/53/confirmation`)

@@ -45,7 +45,7 @@ def listing(state:Literal['ALL','PENDING','CLOSED','REJECTED']='PENDING',page:in
        WHERE (:all=1 OR s.assigned_account_id=:actor) AND {condition}'''
     params={'all':int(account.role_code=='R01'),'actor':account.account_id}
     total=session.execute(text('SELECT COUNT(*) '+source),params).scalar_one()
-    rows=session.execute(text('''SELECT d.difference_id,d.settlement_id,d.order_id,d.difference_type,d.difference_amount,
+    rows=session.execute(text('''SELECT d.difference_id,d.settlement_id,d.order_id,d.refund_id,d.difference_type,d.difference_amount,
        d.status,d.created_at,s.period_month,st.station_name '''+source+''' ORDER BY d.created_at DESC,d.difference_id DESC
        OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY'''),{**params,'offset':(page-1)*size,'size':size}).mappings()
     return {'items':[values(r) for r in rows],'total':total,'page':page,'size':size}
