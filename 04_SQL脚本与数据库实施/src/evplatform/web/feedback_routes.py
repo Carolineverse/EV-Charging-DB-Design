@@ -316,6 +316,38 @@ def recovery_problem(alarm, work, now):
     return None
 
 
+def alarm_recovery_evidence(session, alarm, now):
+    work = session.execute(text('''SELECT TOP(1) w.work_order_id,w.status,w.repaired_at,r.decision,r.reviewed_at,r.reviewer_account_id,
+        r.review_evidence,r.device_recovery_evidence,
+        (SELECT TOP(1) actor_account_id FROM dbo.OperationLog WITH(HOLDLOCK) WHERE object_type='WorkOrder'
+          AND object_id=CONVERT(varchar(50),w.work_order_id) AND action_code='REPAIR_SUBMIT' ORDER BY log_id DESC) submitter
+        FROM dbo.WorkOrder w WITH(HOLDLOCK) OUTER APPLY(SELECT TOP(1) * FROM dbo.WorkOrderReview rr WITH(HOLDLOCK)
+          WHERE rr.work_order_id=w.work_order_id ORDER BY rr.review_id DESC) r
+        WHERE w.alarm_id=:id ORDER BY w.work_order_id DESC'''), {'id': alarm['alarm_id']}).mappings().one_or_none()
+    verification = None
+    if alarm['status']=='CLOSED_UNCONFIRMED' and os.getenv('EV_ALARM_CHECKS_ENABLED')=='1' and session.execute(text("SELECT OBJECT_ID('dbo.AlarmVerificationReview','U')")).scalar_one() is not None:
+        verification = session.execute(text('''SELECT TOP(1) v.*,r.decision,r.review_opinion,r.reviewed_at,r.closure_confirmed_at,r.reviewer_account_id
+            FROM dbo.AlarmVerification v WITH(HOLDLOCK) LEFT JOIN dbo.AlarmVerificationReview r WITH(HOLDLOCK) ON r.verification_id=v.verification_id
+            WHERE v.alarm_id=:id ORDER BY v.verification_id DESC'''),{'id':alarm['alarm_id']}).mappings().one_or_none()
+    issue = recovery_problem(alarm, work, now)
+    if verification:
+        v=verification
+        closed=v['closure_confirmed_at']
+        valid=(v['conclusion']=='NO_FAULT' and v['decision']=='APPROVED' and closed is not None and closed==v['reviewed_at']==alarm['updated_at']
+            and alarm['recovered_at'] is None and alarm['occurred_at']<=v['checked_at']<=v['created_at']<=closed<=now
+            and v['checker_account_id']!=v['reviewer_account_id'] and v['inspection_evidence'].strip()
+            and (v['function_test_evidence'] or '').strip() and (v['review_opinion'] or '').strip())
+        active=session.execute(text("SELECT COUNT(*) FROM dbo.WorkOrder WITH(HOLDLOCK) WHERE alarm_id=:id AND status IN ('PENDING_ACCEPT','PENDING_ARRIVAL','PROCESSING','PENDING_REVIEW')"),{'id':alarm['alarm_id']}).scalar_one()
+        proof=session.execute(text("""SELECT after_data FROM dbo.OperationLog WITH(HOLDLOCK) WHERE action_code='WEB_ALARM_CHECK_REVIEW'
+            AND JSON_VALUE(after_data,'$.result.verification_id')=:id AND JSON_VALUE(after_data,'$.result.decision')='APPROVED'"""),{'id':str(v['verification_id'])}).scalar_one_or_none()
+        definition=session.execute(text('SELECT * FROM dbo.AlarmCodeDict WITH(HOLDLOCK) WHERE alarm_code=:code'),{'code':alarm['alarm_code']}).mappings().one()
+        proof_result=json.loads(proof)['result'] if proof else {}
+        valid=valid and proof_result.get('closed_alarm_hash')==digest(dict(alarm)) and proof_result.get('definition_hash')==digest(dict(definition))
+        if valid and not active:issue=None
+        else:issue='核查关闭记录、独立复核或告警状态需要重新核实'
+    return issue, work, verification
+
+
 def evidence(session, row, account, write=False):
     links = session.execute(text('SELECT alarm_id,created_at FROM dbo.FeedbackAlarm WITH(HOLDLOCK) WHERE feedback_id=:id ORDER BY alarm_id'), {'id': row['feedback_id']}).mappings().all()
     now = session.execute(text('SELECT SYSDATETIME()')).scalar_one()
@@ -332,34 +364,7 @@ def evidence(session, row, account, write=False):
             problem = problem or '关联告警设备或办理范围需要核实'
             facts.append({'id': link['alarm_id'], 'unavailable': True})
             continue
-        work = session.execute(text('''SELECT TOP(1) w.work_order_id,w.status,w.repaired_at,r.decision,r.reviewed_at,r.reviewer_account_id,
-            r.review_evidence,r.device_recovery_evidence,
-            (SELECT TOP(1) actor_account_id FROM dbo.OperationLog WITH(HOLDLOCK) WHERE object_type='WorkOrder'
-              AND object_id=CONVERT(varchar(50),w.work_order_id) AND action_code='REPAIR_SUBMIT' ORDER BY log_id DESC) submitter
-            FROM dbo.WorkOrder w WITH(HOLDLOCK) OUTER APPLY(SELECT TOP(1) * FROM dbo.WorkOrderReview rr WITH(HOLDLOCK)
-              WHERE rr.work_order_id=w.work_order_id ORDER BY rr.review_id DESC) r
-            WHERE w.alarm_id=:id ORDER BY w.work_order_id DESC'''), {'id': alarm['alarm_id']}).mappings().one_or_none()
-        verification = None
-        if alarm['status']=='CLOSED_UNCONFIRMED' and os.getenv('EV_ALARM_CHECKS_ENABLED')=='1' and session.execute(text("SELECT OBJECT_ID('dbo.AlarmVerificationReview','U')")).scalar_one() is not None:
-            verification = session.execute(text('''SELECT TOP(1) v.*,r.decision,r.review_opinion,r.reviewed_at,r.closure_confirmed_at,r.reviewer_account_id
-                FROM dbo.AlarmVerification v WITH(HOLDLOCK) LEFT JOIN dbo.AlarmVerificationReview r WITH(HOLDLOCK) ON r.verification_id=v.verification_id
-                WHERE v.alarm_id=:id ORDER BY v.verification_id DESC'''),{'id':alarm['alarm_id']}).mappings().one_or_none()
-        issue = recovery_problem(alarm, work, now)
-        if verification:
-            v=verification
-            closed=v['closure_confirmed_at']
-            valid=(v['conclusion']=='NO_FAULT' and v['decision']=='APPROVED' and closed is not None and closed==v['reviewed_at']==alarm['updated_at']
-                and alarm['recovered_at'] is None and alarm['occurred_at']<=v['checked_at']<=v['created_at']<=closed<=now
-                and v['checker_account_id']!=v['reviewer_account_id'] and v['inspection_evidence'].strip()
-                and (v['function_test_evidence'] or '').strip() and (v['review_opinion'] or '').strip())
-            active=session.execute(text("SELECT COUNT(*) FROM dbo.WorkOrder WITH(HOLDLOCK) WHERE alarm_id=:id AND status IN ('PENDING_ACCEPT','PENDING_ARRIVAL','PROCESSING','PENDING_REVIEW')"),{'id':alarm['alarm_id']}).scalar_one()
-            proof=session.execute(text("""SELECT after_data FROM dbo.OperationLog WITH(HOLDLOCK) WHERE action_code='WEB_ALARM_CHECK_REVIEW'
-                AND JSON_VALUE(after_data,'$.result.verification_id')=:id AND JSON_VALUE(after_data,'$.result.decision')='APPROVED'"""),{'id':str(v['verification_id'])}).scalar_one_or_none()
-            definition=session.execute(text('SELECT * FROM dbo.AlarmCodeDict WITH(HOLDLOCK) WHERE alarm_code=:code'),{'code':alarm['alarm_code']}).mappings().one()
-            proof_result=json.loads(proof)['result'] if proof else {}
-            valid=valid and proof_result.get('closed_alarm_hash')==digest(dict(alarm)) and proof_result.get('definition_hash')==digest(dict(definition))
-            if valid and not active:issue=None
-            else:issue='核查关闭记录、独立复核或告警状态需要重新核实'
+        issue, work, verification = alarm_recovery_evidence(session, alarm, now)
         problem = problem or issue
         items.append({**values({k: alarm[k] for k in ('alarm_id', 'status', 'occurred_at', 'recovered_at')}), 'problem': issue,
             'resolution': 'NO_FAULT' if not issue and alarm['status']=='CLOSED_UNCONFIRMED' else 'RECOVERED' if not issue else None})

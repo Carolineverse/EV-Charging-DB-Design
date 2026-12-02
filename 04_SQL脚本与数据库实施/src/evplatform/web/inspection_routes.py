@@ -11,6 +11,7 @@ from evplatform.web.service_access import staff_permission,values
 from evplatform.web.inspection_contracts import InspectionSubmission,validate_occurrence
 from evplatform.web.settlement_generation_routes import lock
 from evplatform.web.settlement_supplement_routes import writing
+from evplatform.web.feedback_routes import alarm_recovery_evidence,digest
 
 router=APIRouter()
 ENGINEER=staff_permission('INSPECTION_RECORD','ASSIGNED','R02')
@@ -45,6 +46,8 @@ def listing(page:int=Query(1,ge=1,le=1000000),account=Depends(ENGINEER),session=
     count=session.execute(text('SELECT COUNT(*) '+source),args).scalar_one()
     rows=session.execute(text('''SELECT c.asset_case_id,c.pile_id,c.gun_id,s.station_name,c.submitted_at,c.details,
         e.inspected_at,e.inspection_result,e.reason,
+        CASE WHEN EXISTS(SELECT 1 FROM dbo.OperationLog l WHERE l.object_type='Inspection'
+            AND l.object_id=CONVERT(varchar(30),c.asset_case_id) AND l.action_code='INSPECTION_CLOSE') THEN 1 ELSE 0 END has_closure,
         (SELECT COUNT(*) FROM dbo.DeviceInspectionAlarm a WHERE a.asset_case_id=c.asset_case_id) linked_alarms '''+
         source+' ORDER BY c.submitted_at DESC,c.asset_case_id DESC OFFSET :offset ROWS FETCH NEXT 20 ROWS ONLY'),args).mappings().all()
     return {'items':[values(r) for r in rows],'total':count,'page':page,'storage_ready':True}
@@ -87,6 +90,72 @@ def submit(body:Submission,account=Depends(ENGINEER),session=Depends(get_session
         return {'asset_case_id':str(key),'is_idempotent':False}
 
 
+def closure_record(session,key):
+    event=session.execute(text("""SELECT TOP(1) actor_account_id,occurred_at,after_data FROM dbo.OperationLog WITH(HOLDLOCK)
+        WHERE object_type='Inspection' AND object_id=:id AND action_code='INSPECTION_CLOSE' ORDER BY log_id"""),{'id':str(key)}).mappings().one_or_none()
+    return dict(event) if event else None
+
+
+def followup_context(session,key,account):
+    row=own_case(session,key,account)
+    links=session.execute(text('SELECT * FROM dbo.DeviceInspectionAlarm WITH(HOLDLOCK) WHERE asset_case_id=:id ORDER BY alarm_id'),{'id':key}).mappings().all()
+    now=session.execute(text('SELECT SYSDATETIME()')).scalar_one()
+    issues=[] if links else ['尚未关联告警，请先核实对应故障']
+    facts=[];items=[]
+    for link in links:
+        alarm=session.execute(text('''SELECT a.*,p.station_id FROM dbo.Alarm a WITH(HOLDLOCK)
+            JOIN dbo.ChargingPile p ON p.pile_id=a.pile_id WHERE a.alarm_id=:id'''),{'id':link['alarm_id']}).mappings().one()
+        if alarm['pile_id']!=row['pile_id'] or row['gun_id'] and alarm['gun_id']!=row['gun_id']:
+            issues.append('关联告警设备与巡检不一致');continue
+        issue,work,verification=alarm_recovery_evidence(session,alarm,now)
+        active=session.execute(text("SELECT COUNT(*) FROM dbo.WorkOrder WITH(HOLDLOCK) WHERE alarm_id=:id AND status IN ('PENDING_ACCEPT','PENDING_ARRIVAL','PROCESSING','PENDING_REVIEW')"),{'id':alarm['alarm_id']}).scalar_one()
+        if active:issue='关联告警仍有在办维修工单'
+        if issue:issues.append('告警 #'+str(alarm['alarm_id'])+'：'+issue)
+        items.append({'alarm_id':str(alarm['alarm_id']),'status':alarm['status'],'problem':issue})
+        facts.append({'link':dict(link),'alarm':dict(alarm),'work':dict(work) if work else None,'verification':dict(verification) if verification else None})
+    current_hash=digest({'inspection':dict(row),'evidence':facts})
+    closed=closure_record(session,key)
+    conclusion=None
+    if closed:
+        data=json.loads(closed['after_data'])
+        conclusion={'closed_at':closed['occurred_at'],'evidence':data['evidence'],'source_changed':data['review_hash']!=current_hash}
+    return {'inspection_id':str(key),'alarms':items,'issues':issues,'review_hash':current_hash,
+        'closure':conclusion,'can_close':enabled(session) and not issues and closed is None}
+
+
+@router.get('/engineer/inspections/{key}/followup')
+def followup(key:int,account=Depends(ENGINEER),session=Depends(get_session)):
+    return followup_context(session,key,account)
+
+
+class ClosureRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    request_id:UUID
+    review_hash:str=Field(pattern=r'^[a-f0-9]{64}$')
+    evidence:str=Field(min_length=1,max_length=500)
+
+
+@router.post('/engineer/inspections/{key}/close')
+def close_followup(key:int,body:ClosureRequest,account=Depends(ENGINEER),session=Depends(get_session)):
+    if not enabled(session):raise HTTPException(503,'巡检跟进尚未启用')
+    with writing(session):
+        lock(session,'inspection-request:'+str(body.request_id));lock(session,'inspection-case:'+str(key))
+        own_case(session,key,account)
+        old=closure_record(session,key)
+        if old:
+            if old['actor_account_id']==account.account_id and json.loads(old['after_data'])==body.model_dump(mode='json'):
+                return {'asset_case_id':str(key),'is_idempotent':True}
+            raise HTTPException(409,'已保存结案记录，不能覆盖')
+        reused=session.execute(text("SELECT 1 FROM dbo.OperationLog WHERE action_code='INSPECTION_CLOSE' AND JSON_VALUE(after_data,'$.request_id')=:request"),{'request':str(body.request_id)}).first()
+        if reused:raise HTTPException(409,'请求编号已用于其他结案')
+        context=followup_context(session,key,account)
+        if context['issues']:raise HTTPException(409,'；'.join(context['issues']))
+        if context['review_hash']!=body.review_hash:raise HTTPException(409,'告警或核查依据已变化，请重新核对')
+        log_operation(session,'C','Inspection',key,'INSPECTION_CLOSE',actor_account_id=account.account_id,after_data=json.dumps(body.model_dump(mode='json'),ensure_ascii=False))
+        session.commit()
+        return {'asset_case_id':str(key),'is_idempotent':False}
+
+
 def own_case(session,key,account):
     if not storage(session):raise HTTPException(503,'巡检记录尚未安装')
     row=session.execute(text('''SELECT c.*,e.inspected_at,e.inspection_result FROM dbo.DeviceAssetCase c WITH(HOLDLOCK)
@@ -124,6 +193,7 @@ def link_alarm(key:int,body:AlarmLink,account=Depends(ENGINEER),session=Depends(
     with writing(session):
         lock(session,'inspection-request:'+str(body.request_id));lock(session,'inspection-case:'+str(key))
         row=own_case(session,key,account)
+        if closure_record(session,key):raise HTTPException(409,'已结案的巡检不能追加关联，请另行记录新的异常')
         prior=session.execute(text('''SELECT asset_case_id,alarm_id,linked_by,evidence FROM dbo.DeviceInspectionAlarm
             WHERE request_id=:request'''),{'request':str(body.request_id)}).mappings().one_or_none()
         if prior:

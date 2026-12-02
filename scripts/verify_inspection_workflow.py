@@ -12,7 +12,7 @@ from create_difference_acceptance_fixture import original_rows,assert_original_r
 
 
 def run():
-    os.environ['EV_INSPECTIONS_ENABLED']='1';engine=create_engine_from_env()
+    os.environ.update(EV_INSPECTIONS_ENABLED='1',EV_ALARM_CHECKS_ENABLED='1',EV_CUSTOMER_FEEDBACK_ENABLED='1');engine=create_engine_from_env()
     with engine.connect() as c:
         assert c.execute(text('SELECT DB_NAME()')).scalar_one()=='EV_WEB_TEST'
         before=original_rows(c);accounts=dict(c.execute(text('SELECT username,account_id FROM dbo.SysAccount')).all())
@@ -58,6 +58,32 @@ def run():
                 listed={r['asset_case_id']:r for r in call('GET','')['items']}
                 assert listed[second]['inspection_result']=='INCOMPLETE' and listed[abnormal]['linked_alarms']==1
                 assert c.execute(text('SELECT status FROM dbo.DeviceAssetCase WHERE asset_case_id=:id'),{'id':second}).scalar_one()=='SUBMITTED'
+                def other(method,path,who=engineer,**kwargs):
+                    r=client.request(method,'/api'+path,headers=who,**kwargs);assert r.status_code==200,(path,r.text);return r.json()
+                fresh=call('GET',f'/{abnormal}/followup');assert fresh['issues'] and not fresh['can_close']
+                close={'request_id':str(uuid4()),'review_hash':fresh['review_hash'],'evidence':'检查故障处理依据后结束本次异常跟进'}
+                call('POST',f'/{abnormal}/close',409,json=close)
+                checked=other('GET',f'/engineer/alarm-checks/{pending}')
+                verification=other('POST',f'/engineer/alarm-checks/{pending}',json={'request_id':str(uuid4()),'alarm_hash':checked['alarm_hash'],
+                    'checked_at':checked['server_time'],'conclusion':'NO_FAULT','inspection_evidence':'回滚核查：设备外观及接线检查正常','function_test_evidence':'回滚核查：功能测试及告警现象复现核验未发现故障'})['verification_id']
+                review=other('GET',f'/admin/alarm-checks/{verification}',h('demo_admin_r01'))
+                other('POST',f'/admin/alarm-checks/{verification}',h('demo_admin_r01'),json={'request_id':str(uuid4()),'review_hash':review['review_hash'],
+                    'decision':'APPROVED','review_opinion':'独立复核现场及功能测试依据，确认此次核查未发现故障'})
+                fresh=call('GET',f'/{abnormal}/followup');assert fresh['can_close'] and not fresh['issues'],fresh
+                close.update(review_hash=fresh['review_hash'])
+                call('POST',f'/{abnormal}/close',409,json={**close,'review_hash':'0'*64})
+                call('POST',f'/{abnormal}/close',422,json={**close,'evidence':' '})
+                call('POST',f'/{abnormal}/close',403,who=h('demo_admin_r01'),json=close)
+                with patch('evplatform.web.inspection_routes.log_operation',side_effect=RuntimeError('audit failed')):
+                    call('POST',f'/{abnormal}/close',500,json=close)
+                assert call('GET',f'/{abnormal}/followup')['closure'] is None
+                call('POST',f'/{abnormal}/close',json=close);assert call('POST',f'/{abnormal}/close',json=close)['is_idempotent']
+                call('POST',f'/{abnormal}/close',409,json={**close,'request_id':str(uuid4())})
+                call('POST',f'/{abnormal}/alarms',409,json={**link,'request_id':str(uuid4())})
+                finished=call('GET',f'/{abnormal}/followup');assert finished['closure'] and not finished['closure']['source_changed']
+                c.execute(text("UPDATE dbo.Alarm SET alarm_description=N'结案后来源变化回滚反例' WHERE alarm_id=:id"),{'id':pending})
+                assert call('GET',f'/{abnormal}/followup')['closure']['source_changed']
+                print('PASS unresolved alarm blocks closure; actual engineer check and independent administrator review unlock it; stale/empty/role/duplicate/audit failure and post-closure source change verified')
                 print('PASS actual normal/incomplete/abnormal submissions, current station roles, time/gun/required validation, idempotency, audit failure rollback and alarm association without device recovery')
         finally:
             if tx.is_active:tx.rollback()
