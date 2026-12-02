@@ -18,6 +18,20 @@ beforeEach(() => {
 })
 
 describe('application entry routing', () => {
+  it('recognizes settlement details under the existing ledger permission', () => {
+    for(const portal of ['admin','service']){
+      const route=router.resolve(`/${portal}/settlements/5`)
+      expect(route.meta.parentPage).toBe('settlements')
+      expect(route.meta.title).toBe('结算核对')
+    }
+  })
+
+  it('denies settlement detail access without a ledger menu grant', async () => {
+    auth.token='test-token';auth.user={role_code:'R03'}
+    auth.groups=[{group:'工作台',items:[{path:'/service/dashboard'}]}]
+    await router.push('/service/settlements/5')
+    expect(router.currentRoute.value.path).toBe('/403')
+  })
   it('recognizes publication preparation as a child of the existing review permission', () => {
     const route=router.resolve('/admin/price-reviews/example/publication')
     expect(route.meta.parentPage).toBe('price-reviews')

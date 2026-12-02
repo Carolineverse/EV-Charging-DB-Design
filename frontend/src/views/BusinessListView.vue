@@ -229,6 +229,7 @@ async function showOrder(id: string) {
       <el-table-column v-if="kind === 'workorders'" label="操作" width="120">
         <template #default="{ row }"><router-link :to="`/${portalBase(auth.user!.role_code)}/workorders/${row.work_order_id}`" class="text-link">查看详情</router-link></template>
       </el-table-column>
+      <el-table-column v-if="kind==='settlements'" label="操作" width="110"><template #default="{row}"><router-link :to="`/${portalBase(auth.user!.role_code)}/settlements/${row.settlement_id}`">核对明细</router-link></template></el-table-column>
       <el-table-column v-if="kind==='alarms' && auth.hasPermission('WORKORDER_DISPATCH')" label="派单" width="120"><template #default="{row}"><el-button link type="primary" @click="prepareDispatch(String(row.alarm_id))">首次派单</el-button></template></el-table-column>
       <el-table-column v-if="kind === 'orders'" label="账单" width="120"><template #default="{ row }"><el-button link type="primary" @click="showOrder(String(row.order_id))">费用明细</el-button></template></el-table-column>
       <el-table-column v-if="kind === 'monthlyBills'" label="详情" width="110"><template #default="{row}"><el-button link type="primary" @click="router.push(`/enterprise/monthly-bills/${encodeURIComponent(String(row.enterprise_settlement_id))}`)">核对明细</el-button></template></el-table-column>
