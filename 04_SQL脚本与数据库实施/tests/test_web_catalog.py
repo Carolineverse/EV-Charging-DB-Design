@@ -77,6 +77,20 @@ def test_navigation_only_returns_granted_role_pages():
     assert all(not item["path"].endswith("/modules/roles") for item in r01_items + r04_items)
 
 
+@pytest.mark.parametrize('role,permission,scope,path', [
+    ('R01','ASSIGNMENT_MANAGE','ALL','/admin/feedback-assignments'),
+    ('R03','FEEDBACK_HANDLE','ASSIGNED','/service/feedback'),
+    ('R04','FEEDBACK_VIEW','SELF','/driver/feedback'),
+])
+def test_feedback_navigation_preserves_role_and_exact_scope(role,permission,scope,path):
+    subject = account(role,{permission})
+    subject = replace(subject, permissions=tuple(replace(g,data_scope=scope) for g in subject.permissions))
+    items = [item for group in build_navigation(subject) for item in group['items']]
+    assert any(item['path']==path and item['implemented'] for item in items)
+    wrong = replace(subject, permissions=tuple(replace(g,data_scope='ENTERPRISE') for g in subject.permissions))
+    assert not any(item['path']==path and item['implemented'] for group in build_navigation(wrong) for item in group['items'])
+
+
 def test_navigation_covers_all_seeded_grants_and_preserves_data_scopes():
     seed = (Path(__file__).parents[1] / "sql" / "seed" / "r_base.sql").read_text(encoding="utf-8")
     section = seed.split("INSERT INTO @GrantSeed", 1)[1].split("UPDATE dbo.SysPermission", 1)[0]

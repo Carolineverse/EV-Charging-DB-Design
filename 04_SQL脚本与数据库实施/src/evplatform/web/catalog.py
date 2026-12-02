@@ -49,8 +49,9 @@ _MENU_GROUPS = (
         "group": "客户服务",
         "items": (
             {"key": "customers", "label": "客户档案", "permission": "CUSTOMER_PROFILE_MANAGE"},
-            {"key": "feedback-handle", "label": "客户反馈处理", "permission": "FEEDBACK_HANDLE"},
-            {"key": "feedback-self", "label": "服务反馈", "permission": "FEEDBACK_VIEW", "actions": ("FAULT_REPORT", "SERVICE_REVIEW", "COMPLAINT_SUBMIT")},
+            {"key": "feedback-assign", "label": "反馈分派", "permission": "ASSIGNMENT_MANAGE", "roles": ("R01",), "path": "/feedback-assignments", "ready_scopes": {"R01": "ALL"}},
+            {"key": "feedback-handle", "label": "客户反馈处理", "permission": "FEEDBACK_HANDLE", "roles": ("R03",), "path": "/feedback", "ready_scopes": {"R03": "ASSIGNED"}},
+            {"key": "feedback-self", "label": "服务反馈", "permission": "FEEDBACK_VIEW", "roles": ("R04",), "path": "/feedback", "ready_scopes": {"R04": "SELF"}, "actions": ("FAULT_REPORT", "SERVICE_REVIEW", "COMPLAINT_SUBMIT")},
         ),
     },
     {
