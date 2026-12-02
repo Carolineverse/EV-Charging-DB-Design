@@ -48,6 +48,7 @@ async function refresh(){
 async function act(action:'accept'|'arrival'|'repair'){
   if(busy.value)return
   if(action==='repair'&&!result.value.trim()){error.value='请填写故障原因、处理过程及验证结果';return}
+  if(action==='repair'&&data.value?.repair_materials.enabled&&partItems.value.some(p=>!p.name.trim()||!p.specification.trim()||!p.reason.trim()||!p.replaced_at||!Number.isInteger(p.quantity)||p.quantity<=0)){error.value='请补齐每项备件的名称、规格、正整数数量、更换时间和原因';return}
   const title={accept:'确认接单',arrival:'确认已到场',repair:'提交维修结果'}[action]
   const message=action==='repair'?'提交后将进入待复核，维修记录不能直接覆盖。请核对处理结果和备件信息。':action==='arrival'?'请确认你已到达工单对应场站，系统将记录当前时间。':'接单后请按时前往场站处理。'
   try{await ElMessageBox.confirm(message,title,{confirmButtonText:'确认',cancelButtonText:'取消'})}catch{return}
