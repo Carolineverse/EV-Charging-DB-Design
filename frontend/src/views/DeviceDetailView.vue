@@ -9,6 +9,7 @@ type Detail = {
   pile: Record<string, string | null>
   guns: {gun_id: string; status: string; max_output_power_kw: number}[]
   history: {history_id: string; gun_id: string | null; old_status: string | null; new_status: string; changed_at: string; change_reason: string}[]
+  asset_cases: {asset_case_id: string; case_type: string; gun_id: string | null; status: string; submitted_at: string; reviewed_at: string | null}[]
   page: number
   total: number
 }
@@ -17,6 +18,8 @@ const detail = ref<Detail>()
 const busy = ref(false)
 const error = ref('')
 const statusLabel = (status?: string | null) => status ? displayCell(status, 'status') : '—'
+const caseLabels: Record<string, string> = { ACCEPTANCE: '验收', UPGRADE: '升级', MIGRATE: '迁移', RETIRE: '退役' }
+const caseStates: Record<string, string> = { SUBMITTED: '待审批', APPROVED: '已批准', REJECTED: '已驳回', COMPLETED: '已完成' }
 
 async function load(page = 1) {
   if (busy.value) return
@@ -62,6 +65,17 @@ onMounted(() => load())
           <el-table-column prop="gun_id" label="枪号" />
           <el-table-column label="当前状态"><template #default="{row}">{{ statusLabel(row.status) }}</template></el-table-column>
           <el-table-column prop="max_output_power_kw" label="最大输出（kW）" />
+        </el-table>
+      </section>
+      <section class="panel">
+        <h2>近期资产事项</h2>
+        <el-table :data="detail.asset_cases" row-key="asset_case_id" empty-text="暂无资产事项">
+          <el-table-column prop="asset_case_id" label="事项编号" min-width="100" />
+          <el-table-column label="类型" min-width="90"><template #default="{row}">{{ caseLabels[row.case_type] }}</template></el-table-column>
+          <el-table-column label="设备" min-width="135"><template #default="{row}">{{ row.gun_id || detail.pile.pile_id }}</template></el-table-column>
+          <el-table-column label="状态" min-width="100"><template #default="{row}"><el-tag :type="row.status === 'COMPLETED' ? 'success' : row.status === 'REJECTED' ? 'danger' : row.status === 'SUBMITTED' ? 'warning' : 'info'">{{ caseStates[row.status] }}</el-tag></template></el-table-column>
+          <el-table-column label="申请时间" min-width="175"><template #default="{row}">{{ walletTime(row.submitted_at) }}</template></el-table-column>
+          <el-table-column label="审批时间" min-width="175"><template #default="{row}">{{ walletTime(row.reviewed_at) }}</template></el-table-column>
         </el-table>
       </section>
       <section class="panel">

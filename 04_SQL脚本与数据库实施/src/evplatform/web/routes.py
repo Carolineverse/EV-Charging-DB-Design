@@ -187,7 +187,15 @@ def device_detail(
                h.changed_at,h.change_reason
         {history} ORDER BY h.changed_at DESC,h.history_id DESC OFFSET :offset ROWS FETCH NEXT 20 ROWS ONLY
     """), args).mappings().all()
+    asset_cases = session.execute(text(f"""
+        SELECT TOP (20) CONVERT(varchar(20),c.asset_case_id) asset_case_id,c.case_type,
+               c.gun_id,c.status,c.submitted_at,c.reviewed_at
+        FROM dbo.DeviceAssetCase c WHERE c.pile_id=:id AND EXISTS (SELECT 1 {source})
+          AND c.case_type IN ('ACCEPTANCE','UPGRADE','MIGRATE','RETIRE')
+        ORDER BY c.submitted_at DESC,c.asset_case_id DESC
+    """), args).mappings().all()
     return {"pile": dict(pile), "guns": [dict(row) for row in guns], "history": [dict(row) for row in changes],
+            "asset_cases": [dict(row) for row in asset_cases],
             "total": total, "page": page}
 
 
