@@ -8,6 +8,7 @@ from evplatform.db import SessionLocal
 from evplatform.web.routes import router
 from evplatform.web.coupon_routes import router as coupon_router
 from evplatform.web.marketing_routes import router as marketing_router
+from evplatform.web.checkout_routes import router as checkout_router
 from evplatform.web.repair_parts_routes import router as repair_parts_router
 from evplatform.web.inspection_routes import router as inspection_router
 from evplatform.web.monitoring_routes import router as monitoring_router
@@ -73,6 +74,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
     for prefix in ("/api", "/api/v1"):
         app.include_router(coupon_router, prefix=prefix)
         app.include_router(marketing_router, prefix=prefix)
+        app.include_router(checkout_router, prefix=prefix)
         app.include_router(repair_parts_router, prefix=prefix)
         app.include_router(inspection_router, prefix=prefix)
         app.include_router(monitoring_router, prefix=prefix)

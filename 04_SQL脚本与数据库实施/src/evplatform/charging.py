@@ -24,6 +24,13 @@ def is_connected_gun(gun_id):
     return os.getenv("EV_DEVICE_BACKEND") == "local" and gun_id in ("QH_SIM_GUN01", "QH_SIM_GUN02")
 
 
+def awaits_checkout(session, order_id):
+    return session.execute(text("""
+        SELECT 1 FROM dbo.OperationLog WHERE object_type='ChargingOrder'
+        AND object_id=:id AND action_code='CHECKOUT_REQUIRED'
+    """), {"id": str(order_id)}).first() is not None
+
+
 def device_label(gun_id):
     return {"QH_SIM_GUN01": "01号桩 · A枪", "QH_SIM_GUN02": "01号桩 · B枪"}.get(gun_id, gun_id)
 
@@ -128,6 +135,10 @@ def request_start(session, account, gun_id, request_id, rule_version_id):
     set_occupancy(session, gun_id, True, at)
     log_operation(session, "B", "ChargingOrder", order_id, "CHARGING_START_REQUEST", actor_account_id=account.account_id,
                   after_data=json.dumps({"request_id": str(request_id), "gun_id": gun_id, "rule_version_id": str(rule_version_id)}))
+    if os.getenv("EV_COUPON_CHECKOUT_ENABLED") == "1" and all(
+        account.scope_for(code) == "SELF" for code in ("ORDER_VIEW", "PAYMENT_EXECUTE", "COUPON_VIEW_SELF")
+    ):
+        log_operation(session, "B", "ChargingOrder", order_id, "CHECKOUT_REQUIRED", actor_account_id=account.account_id)
     session.flush()
     return str(order_id)
 

@@ -43,12 +43,12 @@ def scenario():
             outer.rollback()
 
 
-def start(client, owner, gun="QH_SIM_GUN01"):
+def start(client, owner, gun="QH_SIM_GUN01", at=BASE):
     quote = client.get("/api/v1/charging/available", headers=owner)
     assert quote.status_code == 200, quote.text
     offer = next(g for g in quote.json()["guns"] if g["gun_id"] == gun)
     payload = {"gun_id": gun, "request_id": str(uuid4()), "rule_version_id": offer["rule_version_id"]}
-    with patch("evplatform.charging.server_time", return_value=BASE):
+    with patch("evplatform.charging.server_time", return_value=at):
         response = client.post("/api/v1/charging", headers=owner, json=payload)
     assert response.status_code == 202, response.text
     return response.json()["order_id"], payload
@@ -163,6 +163,88 @@ with scenario() as (connection, factory, client, headers):
     poll_once(factory, now=BASE+timedelta(seconds=61))
     assert connection.execute(text("SELECT status FROM dbo.ChargingGun WHERE gun_id='QH_SIM_GUN01'")).scalar_one() == "OFFLINE"
     print("PASS offline device never ACKs; safe cancellation preserves OFFLINE state")
+
+with scenario() as (connection, factory, client, headers):
+    os.environ["EV_COUPON_CHECKOUT_ENABLED"] = "1"
+    owner, other = headers("B_DEMO_USER01"), headers("BLK_USER_01")
+    order_id, _ = start(client, owner)
+    poll_once(factory, now=BASE+timedelta(seconds=1))
+    poll_once(factory, now=BASE+timedelta(seconds=2))
+    with patch("evplatform.charging.server_time", return_value=BASE+timedelta(seconds=180)):
+        assert client.post(f"/api/charging/{order_id}/stop", headers=owner).status_code == 202
+    poll_once(factory, now=BASE+timedelta(seconds=181))
+    poll_once(factory, now=BASE+timedelta(seconds=182))
+    assert client.get(f"/api/charging/{order_id}", headers=owner).json()["stage"] == "CHECKOUT"
+    path = f"/api/orders/{order_id}/checkout"
+    assert client.get(path, headers=other).status_code == 404
+    promo = "TC" + uuid4().hex[:18]
+    connection.execute(text("""
+        INSERT dbo.Promotion(promotion_id,promotion_name,promotion_type,face_value,min_spend,
+            issue_start_at,issue_end_at,valid_start_at,valid_end_at,issue_quantity,member_level_scope,
+            target_audience,redemption_rule,status,reviewed_by,reviewed_at,review_result)
+        SELECT :promo,N'服务费优惠','GENERAL',3,0,DATEADD(day,-1,SYSDATETIME()),DATEADD(day,1,SYSDATETIME()),
+            DATEADD(day,-1,SYSDATETIME()),DATEADD(day,1,SYSDATETIME()),10,'ALL','ALL',N'个人订单',
+            'PAUSED',account_id,SYSDATETIME(),'APPROVED' FROM dbo.SysAccount WHERE username='demo_admin_r01'
+    """), {"promo": promo})
+    connection.execute(text("""
+        INSERT dbo.PromotionStation(promotion_id,station_id)
+        SELECT :promo,opening_station_id FROM dbo.ChargingOrder WHERE order_id=:id
+    """), {"promo": promo, "id": order_id})
+    from evplatform.services import log_operation
+    import json
+    coupons = {}
+    for name, face, minimum in (("valid", 3, 0), ("threshold", 3, 100), ("zero", 0, 0)):
+        key = "TC" + uuid4().hex[:18]
+        coupons[name] = key
+        connection.execute(text("""
+            INSERT dbo.UserCoupon(user_coupon_id,promotion_id,user_id,coupon_code,face_value,min_spend,valid_start_at,valid_end_at)
+            SELECT :key,:promo,user_id,:key,:face,:minimum,DATEADD(day,-1,SYSDATETIME()),DATEADD(day,1,SYSDATETIME())
+            FROM dbo.ChargingOrder WHERE order_id=:id
+        """), {"key": key, "promo": promo, "face": face, "minimum": minimum, "id": order_id})
+        with factory() as session:
+            log_operation(session, "A2", "Promotion", promo, "PROMOTION_ISSUE", actor_type="SYSTEM",
+                          after_data=json.dumps({"result": {"user_coupon_id": key}}))
+            session.commit()
+    response = client.get(path, headers=owner)
+    assert response.status_code == 200, response.text
+    quote = response.json()
+    choices = {row["user_coupon_id"]: row for row in quote["coupons"]}
+    for name in ("threshold", "zero"):
+        key = coupons[name]
+        assert choices[key]["reason"]
+        assert client.post(path, headers=owner, json={"coupon_id": key, "expected_payable": quote["gross"]}).status_code == 409
+    key = coupons["valid"]
+    payload = {"coupon_id": key, "expected_payable": choices[key]["payable"]}
+    with patch("evplatform.device_service.price_order", side_effect=PricingError("acceptance failure")):
+        assert client.post(path, headers=owner, json=payload).status_code == 409
+    assert connection.execute(text("SELECT status FROM dbo.UserCoupon WHERE user_coupon_id=:id"), {"id": key}).scalar_one() == "UNUSED"
+    assert connection.execute(text("SELECT COUNT(*) FROM dbo.CouponRedemption WHERE order_id=:id"), {"id": order_id}).scalar_one() == 0
+    first = client.post(path, headers=owner, json=payload)
+    assert first.status_code == 200, first.text
+    assert client.post(path, headers=owner, json=payload).json() == first.json()
+    assert client.post(path, headers=owner, json={"coupon_id": None, "expected_payable": quote["gross"]}).status_code == 409
+    applied = connection.execute(text("SELECT redeemed_amount FROM dbo.CouponRedemption WHERE order_id=:id"), {"id": order_id}).scalar_one()
+    assert applied > 0 and Decimal(payload["expected_payable"]) >= Decimal(quote["electricity"])
+    paid = client.post(f"/api/orders/{order_id}/payments", headers=owner,
+                       json={"amount": payload["expected_payable"], "request_id": str(uuid4())})
+    assert paid.status_code == 200, paid.text
+    assert client.get(f"/api/charging/{order_id}", headers=owner).json()["stage"] == "PAID"
+    print("PASS coupon preview, paused activity, zero and threshold rejection, rollback, one redemption and wallet payment")
+    next_order, _ = start(client, owner, at=BASE+timedelta(seconds=240))
+    poll_once(factory, now=BASE+timedelta(seconds=241))
+    poll_once(factory, now=BASE+timedelta(seconds=242))
+    with patch("evplatform.charging.server_time", return_value=BASE+timedelta(seconds=245)):
+        assert client.post(f"/api/charging/{next_order}/stop", headers=owner).status_code == 202
+    poll_once(factory, now=BASE+timedelta(seconds=246))
+    poll_once(factory, now=BASE+timedelta(seconds=247))
+    path = f"/api/orders/{next_order}/checkout"
+    quote = client.get(path, headers=owner).json()
+    selected = client.post(path, headers=owner, json={"coupon_id": None, "expected_payable": quote["gross"]})
+    assert selected.status_code == 200, selected.text
+    assert connection.execute(text("SELECT COUNT(*) FROM dbo.CouponRedemption WHERE order_id=:id"), {"id": next_order}).scalar_one() == 0
+    assert connection.execute(text("SELECT status FROM dbo.UserCoupon WHERE user_coupon_id=:id"), {"id": coupons["zero"]}).scalar_one() == "UNUSED"
+    print("PASS explicit no-coupon checkout preserves unused coupon")
+    os.environ.pop("EV_COUPON_CHECKOUT_ENABLED")
 
 engine.dispose()
 print("All acceptance writes rolled back")

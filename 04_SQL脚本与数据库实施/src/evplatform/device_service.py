@@ -13,7 +13,7 @@ from uuid import uuid4
 from sqlalchemy import text
 
 from evplatform.billing import PricingError, price_order
-from evplatform.charging import finish_command, lock_order, require_local_device, server_time, set_occupancy
+from evplatform.charging import awaits_checkout, finish_command, lock_order, require_local_device, server_time, set_occupancy
 from evplatform.db import SessionLocal
 from evplatform.pricing_v4_preview import Rate, Version, SegmentError, preview
 from evplatform.services import log_operation
@@ -201,21 +201,28 @@ def pricing_versions(session, order):
     return tuple(result)
 
 
-def price_completed(session, order_id):
-    order = lock_order(session, order_id)
-    if order["status"] != "PENDING_PAYMENT" or order["priced_at"] is not None:
-        return
+def preview_completed(session, order):
     samples = session.execute(text("""
         SELECT * FROM dbo.ChargingMeterSample WITH (HOLDLOCK)
         WHERE order_id=:id AND validation_status='VALID' ORDER BY collected_at,sample_id
-    """), {"id": order_id}).mappings().all()
+    """), {"id": order["order_id"]}).mappings().all()
     energy = confirmed_meter_energy(order, samples)
     try:
-        calculated = preview(start=order["start_time"], end=order["end_time"], energy=energy,
+        return preview(start=order["start_time"], end=order["end_time"], energy=energy,
                              station_id=order["opening_station_id"], versions=pricing_versions(session, order),
                              startup_version_id=order["startup_rule_version_id"])
     except SegmentError as exc:
         raise DeviceDataError(str(exc)) from exc
+
+
+def price_completed(session, order_id, *, checkout=None):
+    order = lock_order(session, order_id)
+    if order["status"] != "PENDING_PAYMENT" or order["priced_at"] is not None:
+        return
+    if checkout is None and awaits_checkout(session, order_id):
+        return
+    calculated = preview_completed(session, order)
+    discount = Decimal("0.00") if checkout is None else checkout(calculated)
     expected = [(s.rule_id, s.start, s.end, s.energy, s.free_service) for s in calculated.segments]
     existing = session.execute(text("""
         SELECT billing_rule_id,segment_start,segment_end,segment_energy_kwh,free_service_fee
@@ -230,11 +237,12 @@ def price_completed(session, order_id):
                 INSERT dbo.OrderFeeDetail(order_id,billing_rule_id,segment_start,segment_end,segment_energy_kwh,free_service_fee)
                 VALUES(:id,:rule,:begin,:end,:energy,:free)
             """), {"id": order_id, "rule": rule, "begin": begin, "end": end, "energy": allocated, "free": free})
-    priced = price_order(session, order_id=order_id)
+    priced = price_order(session, order_id=order_id, discount_amount=discount)
     if (priced.electricity_base, priced.service_base, priced.free_service_fee, priced.minimum_adjustment, priced.payable_amount) != (
-            calculated.electricity, calculated.service, calculated.free_service, calculated.minimum_adjustment, calculated.payable):
+            calculated.electricity, calculated.service, calculated.free_service, calculated.minimum_adjustment, calculated.payable - discount):
         raise DeviceDataError("数据库核价与分段计算结果不一致，本次核价须回滚")
     log_operation(session, "B", "ChargingOrder", order_id, "CHARGING_PRICED", actor_type="SYSTEM")
+    return priced
 
 
 def poll_once(factory=SessionLocal, *, now=None):
@@ -262,7 +270,9 @@ def poll_once(factory=SessionLocal, *, now=None):
             logger.warning("Order %s device data: %s", order_id, exc)
     with factory() as session:
         pending_prices = session.execute(text(f"""
-            SELECT order_id FROM dbo.ChargingOrder WHERE gun_id IN {LOCAL_GUNS} AND status='PENDING_PAYMENT' AND priced_at IS NULL
+            SELECT order_id FROM dbo.ChargingOrder o WHERE gun_id IN {LOCAL_GUNS} AND status='PENDING_PAYMENT' AND priced_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM dbo.OperationLog l WHERE l.object_type='ChargingOrder'
+                AND l.object_id=CONVERT(varchar(50),o.order_id) AND l.action_code='CHECKOUT_REQUIRED')
         """)).scalars().all()
     for order_id in pending_prices:
         try:

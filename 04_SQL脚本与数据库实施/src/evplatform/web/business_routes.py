@@ -5,6 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from decimal import Decimal
 
 from evplatform.enterprise import open_enterprise_card
+from evplatform.charging import awaits_checkout
 from evplatform.services import log_operation
 from evplatform.web.access import AccountContext
 from evplatform.web.dependencies import get_session, require_permission
@@ -57,7 +58,9 @@ def order_detail(
     """), {"id": order_id}).mappings().all()
     def values(row):
         return {key: str(value) if isinstance(value, Decimal) else value for key, value in row.items()}
-    return {"order": values(order), "segments": [values(r) for r in rows]}
+    return {"order": values(order), "segments": [values(r) for r in rows],
+            "checkout_required": account.role_code == "R04" and order["status"] == "PENDING_PAYMENT"
+            and order["end_time"] is not None and order["priced_at"] is None and awaits_checkout(session, order_id)}
 
 
 @router.post("/enterprise/monthly-bills/{bill_id}/confirm")

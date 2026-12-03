@@ -73,6 +73,9 @@ def progress(order_id:int,account=Depends(require_permission("CHARGING_PROGRESS_
         WHERE order_id=:id AND user_id=:user AND order_type='PERSONAL' AND gun_id LIKE 'QH_SIM[_]%'
     """),{"id":order_id,"user":account.user_id}).mappings().one_or_none()
     if order is None: raise HTTPException(404,"订单不存在或不属于当前车主")
+    stage = charging.progress_stage(order,commands=[]) if order["device_released_at"] is not None else None
+    if stage == "PRICING" and order["status"] == "PENDING_PAYMENT" and charging.awaits_checkout(session, order_id):
+        stage = "CHECKOUT"
     rows=session.execute(text("""
         SELECT CONVERT(varchar(20),sample_id) sample_id,collected_at,cumulative_kwh,sample_type
         FROM dbo.ChargingMeterSample WHERE order_id=:id AND validation_status='VALID' ORDER BY collected_at,sample_id
@@ -83,7 +86,7 @@ def progress(order_id:int,account=Depends(require_permission("CHARGING_PROGRESS_
     """),{"id":order_id}).mappings().all()
     return {"order":{**{k:str(v) if isinstance(v,Decimal) else v for k,v in order.items()},"gun_label":charging.device_label(order["gun_id"])},
             "samples":[{k:str(v) if isinstance(v,Decimal) else v for k,v in r.items()} for r in rows],
-            "commands":[dict(c) for c in commands],"stage":charging.progress_stage(order,commands),
+            "commands":[dict(c) for c in commands],"stage":stage or charging.progress_stage(order,commands),
             "server_time":charging.server_time(session)}
 
 
