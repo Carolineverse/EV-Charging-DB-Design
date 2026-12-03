@@ -227,6 +227,9 @@ async function showOrder(id: string) {
       <el-table-column v-for="column in config.columns" :key="column.key" :label="column.label" min-width="130" show-overflow-tooltip>
         <template #default="{ row }"><el-tag v-if="kind==='settlements' && column.key==='status'" :type="settlementStatus(row.status).type" effect="light">{{settlementStatus(row.status).label}}</el-tag><template v-else>{{ format(row[column.key], column) }}</template></template>
       </el-table-column>
+      <el-table-column v-if="kind === 'devices'" label="操作" width="105">
+        <template #default="{ row }"><router-link :to="`/${portalBase(auth.user!.role_code)}/devices/${encodeURIComponent(String(row.pile_id))}`" class="text-link">查看档案</router-link></template>
+      </el-table-column>
       <el-table-column v-if="kind === 'workorders'" label="操作" width="120">
         <template #default="{ row }"><router-link :to="`/${portalBase(auth.user!.role_code)}/workorders/${row.work_order_id}`" class="text-link">查看详情</router-link></template>
       </el-table-column>

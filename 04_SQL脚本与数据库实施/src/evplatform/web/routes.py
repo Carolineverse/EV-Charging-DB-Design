@@ -10,6 +10,7 @@ from evplatform.notifications import list_own_notifications_page
 from evplatform.operations_queries import list_pending_alarms_page, list_settlement_ledger_page
 from evplatform.order_queries import list_orders_page
 from evplatform.stations import list_scoped_devices_page, list_scoped_stations_page
+from evplatform.services import station_access_condition
 from evplatform.web.access import AccountContext, load_account_context
 from evplatform.web.catalog import build_navigation
 from evplatform.web.dependencies import current_account, get_session, require_permission
@@ -151,6 +152,43 @@ def devices(
         raise HTTPException(status_code=403, detail="没有查询设备的权限")
     result = list_scoped_devices_page(session, account_id=account.account_id, keyword=keyword, page=page, size=size)
     return {"items": result.items, "page": result.page, "size": result.size, "total": result.total}
+
+
+@router.get("/devices/{pile_id}")
+def device_detail(
+    pile_id: str,
+    page: int = Query(1, ge=1, le=100000),
+    account: AccountContext = Depends(require_permission("DEVICE_VIEW", roles=("R01", "R02", "R03"))),
+    session=Depends(get_session),
+):
+    if account.scope_for("DEVICE_VIEW") != ("ALL" if account.role_code == "R01" else "ASSIGNED"):
+        raise HTTPException(403, "没有查询设备的权限")
+    args = {"id": pile_id, "account_id": account.account_id, "permission_code": "DEVICE_VIEW", "offset": (page-1)*20}
+    source = f"""FROM dbo.ChargingPile p JOIN dbo.ChargingStation s ON p.station_id=s.station_id
+                 WHERE p.pile_id=:id AND {station_access_condition()}"""
+    pile = session.execute(text(f"""
+        SELECT p.pile_id,s.station_name,p.device_model,p.rated_power_kw,p.communication_protocol,
+               p.commissioned_date,p.warranty_end_date,p.status,p.last_heartbeat_at
+        {source}
+    """), args).mappings().one_or_none()
+    if pile is None:
+        raise HTTPException(404, "设备不存在或不在可查看范围")
+    guns = session.execute(text(f"""
+        SELECT g.gun_id,g.status,g.max_output_power_kw
+        FROM dbo.ChargingGun g WHERE g.pile_id=:id AND EXISTS (SELECT 1 {source})
+        ORDER BY g.gun_id
+    """), args).mappings().all()
+    history = f"""FROM dbo.DeviceStatusHistory h
+        WHERE EXISTS (SELECT 1 {source}) AND (h.pile_id=:id OR EXISTS (
+            SELECT 1 FROM dbo.ChargingGun g WHERE g.gun_id=h.gun_id AND g.pile_id=:id))"""
+    total = session.execute(text(f"SELECT COUNT(*) {history}"), args).scalar_one()
+    changes = session.execute(text(f"""
+        SELECT CONVERT(varchar(20),h.history_id) history_id,h.gun_id,h.old_status,h.new_status,
+               h.changed_at,h.change_reason
+        {history} ORDER BY h.changed_at DESC,h.history_id DESC OFFSET :offset ROWS FETCH NEXT 20 ROWS ONLY
+    """), args).mappings().all()
+    return {"pile": dict(pile), "guns": [dict(row) for row in guns], "history": [dict(row) for row in changes],
+            "total": total, "page": page}
 
 
 @router.get("/wallet")
