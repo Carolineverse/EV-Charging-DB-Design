@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $backendRoot = Join-Path $projectRoot '04_SQL脚本与数据库实施'
 $pythonPath = Join-Path $backendRoot '.venv/Scripts/python.exe'
@@ -37,6 +37,7 @@ $env:EV_ALARM_CHECKS_ENABLED = '1'
 $env:EV_INSPECTIONS_ENABLED = '1'
 $env:EV_INSPECTION_RECHECK_ENABLED = '1'
 $env:EV_STRUCTURED_PARTS_ENABLED = '1'
+$env:EV_MARKETING_ENABLED = '1'
 $api = Start-Process -FilePath $pythonPath -ArgumentList @('-m', 'uvicorn', 'evplatform.web.app:app', '--host', '127.0.0.1', '--port', '8015') -WorkingDirectory $backendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logRoot 'api.log') -RedirectStandardError (Join-Path $logRoot 'api-error.log')
 $vitePath = Join-Path $projectRoot 'frontend/node_modules/vite/bin/vite.js'
 if (-not (Test-Path -LiteralPath $vitePath)) {

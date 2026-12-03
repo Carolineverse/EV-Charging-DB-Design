@@ -26,6 +26,12 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'marketing-tasks',component:()=>import('../views/MarketingView.vue'),meta:{title:'营销任务分派'}},
+        {path:'marketing-activities',component:()=>import('../views/MarketingView.vue'),meta:{title:'营销活动'}},
+        {path:'marketing-issuance',component:()=>import('../views/MarketingView.vue'),meta:{title:'定向发券'}},
+        {path:'marketing-activities/:id',component:()=>import('../views/MarketingDetailView.vue'),meta:{title:'活动详情',parentPage:'marketing-activities'}},
+        {path:'marketing-issuance/:id',component:()=>import('../views/MarketingDetailView.vue'),meta:{title:'发券详情',parentPage:'marketing-issuance'}},
+        {path:'marketing-tasks/:id',component:()=>import('../views/MarketingDetailView.vue'),meta:{title:'任务详情',parentPage:'marketing-tasks'}},
         {path:'coupons',component:()=>import('../views/CouponWalletView.vue'),meta:{title:'我的优惠券'}},
         {path:'parts-replacements',component:()=>import('../views/PartsReplacementView.vue'),meta:{title:'备件更换记录'}},
         {path:'inspections',component:()=>import('../views/InspectionView.vue'),meta:{title:'日常巡检'}},

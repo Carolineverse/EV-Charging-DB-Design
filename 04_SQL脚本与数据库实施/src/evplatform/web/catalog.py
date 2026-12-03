@@ -27,9 +27,10 @@ _MENU_GROUPS = (
         "group": "运营配置",
         "items": (
             {"key": "tariffs", "label": "计费规则", "permission": "TARIFF_MANAGE", "roles": ("R01",), "path":"/tariffs", "ready_scopes":{"R01":"ALL"}},
-            {"key": "promotion-review", "label": "活动审核", "permission": "PROMOTION_REVIEW"},
-            {"key": "promotion-create", "label": "创建活动", "permission": "PROMOTION_CREATE"},
-            {"key": "promotion-issue", "label": "发放优惠券", "permission": "PROMOTION_ISSUE"},
+            {"key":"promotion-assign","label":"营销任务分派","permission":"ASSIGNMENT_MANAGE","roles":("R01",),"path":"/marketing-tasks","ready_scopes":{"R01":"ALL"}},
+            {"key":"promotion-review","label":"活动审核","permission":"PROMOTION_REVIEW","roles":("R01",),"path":"/marketing-activities","ready_scopes":{"R01":"ALL"}},
+            {"key":"promotion-create","label":"营销活动","permission":"PROMOTION_CREATE","roles":("R03",),"path":"/marketing-activities","ready_scopes":{"R03":"ASSIGNED"}},
+            {"key":"promotion-issue","label":"定向发券","permission":"PROMOTION_ISSUE","roles":("R03",),"path":"/marketing-issuance","ready_scopes":{"R03":"ASSIGNED"}},
             {"key": "price-adjustments", "label": "价格调整审批", "permission": "PRICE_ADJUST_APPROVE", "roles":("R01",), "path":"/price-reviews", "ready_scopes":{"R01":"ALL"}},
         ),
     },
