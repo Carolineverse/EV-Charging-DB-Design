@@ -92,6 +92,11 @@ def submit(body: Application, account=Depends(APPLY), session=Depends(get_sessio
     """), args).scalar_one_or_none()
     if pile is None:
         raise HTTPException(404, "设备不在获派场站")
+    if session.execute(text("""
+        SELECT 1 FROM dbo.DeviceAssetCase
+        WHERE pile_id=:pile AND gun_id IS NULL AND case_type='RETIRE' AND status='COMPLETED'
+    """), args).first():
+        raise HTTPException(409, "该充电桩已退役")
     if (body.case_type == "MIGRATE") != bool(body.target_station_id):
         raise HTTPException(422, "迁移须选择目标场站")
     target = None
@@ -202,17 +207,26 @@ def acceptance(key: int, body: Result, account=Depends(ACCEPT), session=Depends(
 
 @router.post("/asset-changes/{key}/apply-migration")
 def apply_migration(key: int, account=Depends(REVIEW), session=Depends(get_session)):
+    return apply_change(key, "MIGRATE", account, session)
+
+
+@router.post("/asset-changes/{key}/apply-retirement")
+def apply_retirement(key: int, account=Depends(REVIEW), session=Depends(get_session)):
+    return apply_change(key, "RETIRE", account, session)
+
+
+def apply_change(key, kind, account, session):
     if session.execute(text("SELECT DB_NAME()")).scalar_one() != "EV_WEB_TEST":
-        raise HTTPException(503, "设备迁移更新仅在验收库开放")
+        raise HTTPException(503, "设备档案更新仅在验收库开放")
     case = current(session, account, key, "DEVICE_CHANGE_REVIEW")
-    if case["case_type"] != "MIGRATE":
-        raise HTTPException(409, "此入口只办理整桩迁移")
+    if case["case_type"] != kind:
+        raise HTTPException(409, "事项类型与操作不匹配")
     if case["status"] == "COMPLETED":
         return {"status": "COMPLETED"}
     if case["status"] != "APPROVED":
-        raise HTTPException(409, "迁移尚未批准")
+        raise HTTPException(409, "变更尚未批准")
     plan = migration_plan(session, key)
-    if not plan.get("source") or not plan.get("target"):
+    if kind == "MIGRATE" and (not plan.get("source") or not plan.get("target")):
         raise HTTPException(409, "申请缺少原场站或目标场站")
     params = {"key": str(key), "pile": case["pile_id"], **plan}
     outcome = session.execute(text("""
@@ -228,12 +242,19 @@ def apply_migration(key: int, account=Depends(REVIEW), session=Depends(get_sessi
     source = session.execute(text("""
         SELECT station_id FROM dbo.ChargingPile WITH (UPDLOCK,HOLDLOCK) WHERE pile_id=:pile
     """), params).scalar_one()
-    target = session.execute(text("""
-        SELECT station_id FROM dbo.ChargingStation WITH (HOLDLOCK)
-        WHERE station_id=:target AND status='OPERATING'
-    """), params).scalar_one_or_none()
-    if source != plan["source"] or not target or source == target:
-        raise HTTPException(409, "原场站或目标场站已变化，请重新核对")
+    retired = session.execute(text("""
+        SELECT 1 FROM dbo.DeviceAssetCase WITH (HOLDLOCK)
+        WHERE pile_id=:pile AND gun_id IS NULL AND case_type='RETIRE' AND status='COMPLETED'
+    """), params).first()
+    if retired:
+        raise HTTPException(409, "该充电桩已退役")
+    if kind == "MIGRATE":
+        target = session.execute(text("""
+            SELECT station_id FROM dbo.ChargingStation WITH (HOLDLOCK)
+            WHERE station_id=:target AND status='OPERATING'
+        """), params).scalar_one_or_none()
+        if source != plan["source"] or not target or source == target:
+            raise HTTPException(409, "原场站或目标场站已变化，请重新核对")
     blocked = session.execute(text("""
         SELECT 1 WHERE EXISTS (
             SELECT 1 FROM dbo.ChargingOrder o WITH (HOLDLOCK) JOIN dbo.ChargingGun g ON g.gun_id=o.gun_id
@@ -247,11 +268,12 @@ def apply_migration(key: int, account=Depends(REVIEW), session=Depends(get_sessi
     """), params).first()
     if blocked:
         raise HTTPException(409, "设备仍在使用或有未办结维修")
-    session.execute(text("""
-        UPDATE dbo.ChargingPile SET station_id=:target,updated_at=SYSDATETIME() WHERE pile_id=:pile
-    """), params)
+    if kind == "MIGRATE":
+        session.execute(text("""
+            UPDATE dbo.ChargingPile SET station_id=:target,updated_at=SYSDATETIME() WHERE pile_id=:pile
+        """), params)
     session.execute(text("UPDATE dbo.DeviceAssetCase SET status='COMPLETED' WHERE asset_case_id=:key"), params)
     log_operation(session, "A1", "DeviceAssetCase", key, "ASSET_CHANGE_APPLIED",
-                  actor_account_id=account.account_id, after_data=json.dumps(plan))
+                  actor_account_id=account.account_id, after_data=json.dumps({"kind": kind, "source": source, **plan}))
     session.commit()
     return {"status": "COMPLETED"}

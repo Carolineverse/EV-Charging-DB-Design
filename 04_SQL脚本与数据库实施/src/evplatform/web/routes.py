@@ -118,14 +118,17 @@ def station_detail(
     if station is None:
         raise HTTPException(404, "场站不存在或暂不可见")
     guns = session.execute(text("""
-        SELECT g.gun_id, g.pile_id, g.gun_type, g.max_output_power_kw, g.status
+        SELECT g.gun_id, g.pile_id, g.gun_type, g.max_output_power_kw,
+               CASE WHEN EXISTS (SELECT 1 FROM dbo.DeviceAssetCase c
+                 WHERE c.pile_id=p.pile_id AND (c.gun_id IS NULL OR c.gun_id=g.gun_id)
+                   AND c.case_type='RETIRE' AND c.status='COMPLETED') THEN 'RETIRED' ELSE g.status END status
         FROM dbo.ChargingGun g JOIN dbo.ChargingPile p ON p.pile_id=g.pile_id
         WHERE p.station_id=:id ORDER BY g.pile_id,g.gun_id
     """), params).mappings().all()
     connected = session.execute(text("SELECT DB_NAME()")).scalar_one() == "EV_WEB_TEST"
     return {"station": {**dict(station), "station_name": station_label(station_id, station["station_name"])},
             "guns": [{**dict(g), "label": device_label(g["gun_id"]),
-                      "remote_start_available": connected and is_connected_gun(g["gun_id"])} for g in guns]}
+                      "remote_start_available": connected and g["status"] != "RETIRED" and is_connected_gun(g["gun_id"])} for g in guns]}
 
 
 @router.get("/notifications")
@@ -168,13 +171,19 @@ def device_detail(
                  WHERE p.pile_id=:id AND {station_access_condition()}"""
     pile = session.execute(text(f"""
         SELECT p.pile_id,s.station_name,p.device_model,p.rated_power_kw,p.communication_protocol,
-               p.commissioned_date,p.warranty_end_date,p.status,p.last_heartbeat_at
+               p.commissioned_date,p.warranty_end_date,p.last_heartbeat_at,
+               CASE WHEN EXISTS (SELECT 1 FROM dbo.DeviceAssetCase c WHERE c.pile_id=p.pile_id
+                 AND c.gun_id IS NULL AND c.case_type='RETIRE' AND c.status='COMPLETED')
+                 THEN 'RETIRED' ELSE p.status END status
         {source}
     """), args).mappings().one_or_none()
     if pile is None:
         raise HTTPException(404, "设备不存在或不在可查看范围")
     guns = session.execute(text(f"""
-        SELECT g.gun_id,g.status,g.max_output_power_kw
+        SELECT g.gun_id,g.max_output_power_kw,
+               CASE WHEN EXISTS (SELECT 1 FROM dbo.DeviceAssetCase c WHERE c.pile_id=g.pile_id
+                 AND (c.gun_id IS NULL OR c.gun_id=g.gun_id) AND c.case_type='RETIRE'
+                 AND c.status='COMPLETED') THEN 'RETIRED' ELSE g.status END status
         FROM dbo.ChargingGun g WHERE g.pile_id=:id AND EXISTS (SELECT 1 {source})
         ORDER BY g.gun_id
     """), args).mappings().all()

@@ -33,6 +33,9 @@ def available(account=Depends(require_permission("CHARGING_START","SELF",roles=(
                v.minimum_amount,v.free_minutes FROM dbo.ChargingGun g JOIN dbo.ChargingPile p ON p.pile_id=g.pile_id
         JOIN dbo.ChargingStation s ON s.station_id=p.station_id JOIN dbo.BillingRuleVersion v ON v.station_id=s.station_id
         WHERE g.gun_id LIKE 'QH_SIM[_]%' AND v.enterprise_id IS NULL AND v.status='ACTIVE'
+          AND NOT EXISTS (SELECT 1 FROM dbo.DeviceAssetCase c
+              WHERE c.pile_id=p.pile_id AND (c.gun_id IS NULL OR c.gun_id=g.gun_id)
+                AND c.case_type='RETIRE' AND c.status='COMPLETED')
           AND v.effective_from<=SYSDATETIME() AND (v.effective_to IS NULL OR v.effective_to>SYSDATETIME())
         ORDER BY g.gun_id
     """)).mappings().all()

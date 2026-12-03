@@ -5,7 +5,7 @@ export const statusLabels: Record<string, string> = {
   PENDING: '待处理', PENDING_VERIFY: '待核验', PROCESSING: '处理中',
   PENDING_REVIEW: '待复核', RECOVERED: '已恢复', CLOSED_UNCONFIRMED: '未确认关闭',
   ACTIVE: '有效', INACTIVE: '停用', IDLE: '空闲', OCCUPIED: '占用', FAULT: '故障',
-  OFFLINE: '离线', UNKNOWN: '未知', DC_FAST: '直流快充', AC_SLOW: '交流慢充',
+  OFFLINE: '离线', RETIRED: '已退役', UNKNOWN: '未知', DC_FAST: '直流快充', AC_SLOW: '交流慢充',
 }
 
 export function settlementStatus(value: unknown): {label:string;type:'warning'|'primary'|'success'|'info'} {

@@ -30,7 +30,11 @@ def open_personal_order(session: Session, *, user_id: str, gun_id: str) -> int:
     gun = session.execute(
         text(
             """
-            SELECT g.status AS gun_status, p.station_id
+            SELECT g.status AS gun_status, p.station_id,
+                   CASE WHEN EXISTS (SELECT 1 FROM dbo.DeviceAssetCase c
+                     WHERE c.pile_id=p.pile_id AND (c.gun_id IS NULL OR c.gun_id=g.gun_id)
+                       AND c.case_type='RETIRE' AND c.status='COMPLETED')
+                   THEN 1 ELSE 0 END AS retired
             FROM dbo.ChargingGun AS g WITH (UPDLOCK, HOLDLOCK)
             JOIN dbo.ChargingPile AS p WITH (HOLDLOCK)
               ON p.pile_id = g.pile_id
@@ -42,8 +46,8 @@ def open_personal_order(session: Session, *, user_id: str, gun_id: str) -> int:
 
     if gun is None:
         raise GunNotFound(f"Charging gun {gun_id!r} does not exist.")
-    if gun["gun_status"] != "IDLE":
-        raise GunUnavailable(f"Charging gun {gun_id!r} is not IDLE.")
+    if gun["gun_status"] != "IDLE" or gun["retired"]:
+        raise GunUnavailable(f"Charging gun {gun_id!r} is unavailable.")
 
     active_order = session.execute(
         text(

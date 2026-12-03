@@ -69,15 +69,17 @@ function decide() {
   const key = selected.value?.id
   if (key) return run(() => post(`/api/asset-changes/${key}/${admin ? 'review' : 'acceptance'}`, result))
 }
-async function applyMigration(row: AssetCase) {
+async function applyChange(row: AssetCase) {
+  const retiring = row.case_type === 'RETIRE'
   try {
     await ElMessageBox.confirm(
-      `将充电桩 ${row.pile_id} 从 ${row.source_station_id} 迁至 ${row.target_station_id}。`,
+      retiring ? `退役充电桩 ${row.pile_id} 后，所属充电枪将停止接单。`
+        : `将充电桩 ${row.pile_id} 从 ${row.source_station_id} 迁至 ${row.target_station_id}。`,
       '确认更新设备档案',
-      { confirmButtonText: '确认迁移', cancelButtonText: '取消', type: 'warning' },
+      { confirmButtonText: retiring ? '确认退役' : '确认迁移', cancelButtonText: '取消', type: 'warning' },
     )
   } catch { return }
-  await run(() => post(`/api/asset-changes/${row.id}/apply-migration`, {}))
+  await run(() => post(`/api/asset-changes/${row.id}/apply-${retiring ? 'retirement' : 'migration'}`, {}))
 }
 onMounted(() => run())
 </script>
@@ -119,8 +121,8 @@ onMounted(() => run())
         <label>{{ admin ? '审批意见' : '现场结果' }}<textarea v-model.trim="result.note" required maxlength="450" rows="3" /></label>
         <el-button native-type="submit" type="primary" :disabled="busy">{{ admin ? '提交审批' : '登记验收' }}</el-button>
       </form>
-      <el-button v-if="admin && selected.status === 'APPROVED' && selected.case_type === 'MIGRATE' && selected.acceptance_outcome === 'PASS' && selected.target_station_id"
-        type="primary" :disabled="busy" @click="applyMigration(selected)">更新设备档案</el-button>
+      <el-button v-if="admin && selected.status === 'APPROVED' && selected.acceptance_outcome === 'PASS' && (selected.case_type === 'RETIRE' || selected.case_type === 'MIGRATE' && selected.target_station_id)"
+        type="primary" :disabled="busy" @click="applyChange(selected)">{{ selected.case_type === 'RETIRE' ? '确认退役' : '更新设备档案' }}</el-button>
     </section>
   </div>
 </template>

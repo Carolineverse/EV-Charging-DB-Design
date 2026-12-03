@@ -222,8 +222,15 @@ def list_scoped_devices_page(
     total = session.execute(text(f"SELECT COUNT(*) {source}"), params).scalar_one()
     rows = session.execute(
         text(f"""
-            SELECT v.station_id, v.station_name, v.pile_id, v.pile_status,
-                   v.last_heartbeat_at, v.gun_id, v.gun_status, v.gun_last_reported_at
+            SELECT v.station_id, v.station_name, v.pile_id,
+                   CASE WHEN EXISTS (SELECT 1 FROM dbo.DeviceAssetCase c WHERE c.pile_id=v.pile_id
+                     AND c.gun_id IS NULL AND c.case_type='RETIRE' AND c.status='COMPLETED')
+                     THEN 'RETIRED' ELSE v.pile_status END pile_status,
+                   v.last_heartbeat_at, v.gun_id,
+                   CASE WHEN v.gun_id IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.DeviceAssetCase c
+                     WHERE c.pile_id=v.pile_id AND (c.gun_id IS NULL OR c.gun_id=v.gun_id)
+                       AND c.case_type='RETIRE' AND c.status='COMPLETED')
+                     THEN 'RETIRED' ELSE v.gun_status END gun_status, v.gun_last_reported_at
             {source}
             ORDER BY v.station_id, v.pile_id, v.gun_id
             OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY

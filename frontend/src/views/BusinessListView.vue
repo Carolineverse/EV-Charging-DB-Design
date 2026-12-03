@@ -20,7 +20,7 @@ const success = ref('')
 type Cell = string | number | null
 type Column = { key: string; label: string; values?: Record<string, string> }
 
-const equipmentStates = { UNKNOWN: '未知', IDLE: '空闲', OCCUPIED: '占用', FAULT: '故障', OFFLINE: '离线' }
+const equipmentStates = { UNKNOWN: '未知', IDLE: '空闲', OCCUPIED: '占用', FAULT: '故障', OFFLINE: '离线', RETIRED: '已退役' }
 const lists: Record<typeof props.kind, { endpoint: string; columns: Column[] }> = {
   cards: {
     endpoint: '/api/enterprise/cards',
