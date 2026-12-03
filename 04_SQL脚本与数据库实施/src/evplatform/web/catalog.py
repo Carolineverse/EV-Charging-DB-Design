@@ -91,7 +91,7 @@ _MENU_GROUPS = (
         "group": "个人服务",
         "items": (
             {"key":"fleet-invitations-self","label":"车队邀请","permission":"FLEET_INVITATION_VIEW","actions":("FLEET_INVITATION_RESPOND",),"path":"/fleet-invitations","ready_scopes":{"R04":"SELF"}},
-            {"key": "vehicles", "label": "我的车辆", "permission": "VEHICLE_MANAGE_SELF"},
+            {"key": "vehicles", "label": "我的车辆", "permission": "VEHICLE_MANAGE_SELF", "roles": ("R04",), "path": "/vehicles", "ready_scopes": {"R04": "SELF"}},
             {"key":"coupons-self","label":"我的优惠券","permission":"COUPON_VIEW_SELF","roles":("R04",),"path":"/coupons","ready_scopes":{"R04":"SELF"}},
             {"key": "wallet", "label": "账户余额", "permission": "BALANCE_VIEW", "actions": ("WALLET_RECHARGE",), "path": "/wallet", "ready_scopes": {"R04": "SELF"}},
             {"key": "personal-invoice-apply", "label": "发票服务", "permission": "INVOICE_APPLY", "path": "/personal-invoices", "roles": ("R04",), "ready_scopes": {"R04": "SELF"}},

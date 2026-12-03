@@ -88,6 +88,7 @@ const router = createRouter({
         { path: 'service-applications', component: () => import('../views/EnterpriseApplicationView.vue'), meta: { title: '企业服务申请' } },
         { path: 'fleet-invitations', component: () => import('../views/FleetInvitationView.vue'), meta: { title: '车队邀请' } },
         { path: 'fleet', component: () => import('../views/EnterpriseFleetView.vue'), props: { kind: 'members' }, meta: { title: '车队成员管理' } },
+        { path: 'vehicles', component: () => import('../views/PersonalVehiclesView.vue'), meta: { title: '我的车辆' } },
         { path: 'vehicles/bindings', component: () => import('../views/EnterpriseFleetView.vue'), props: { kind: 'bindings' }, meta: { title: '车辆绑定' } },
         { path: 'quotas', component: () => import('../views/EnterpriseFleetView.vue'), props: { kind: 'quotas' }, meta: { title: '月度用车额度' } },
         { path: 'workorders/:id(\\d+)', component: () => import('../views/WorkOrderDetailView.vue'), meta: { title: '工单详情', parentPage: 'workorders' } },

@@ -12,6 +12,22 @@ from evplatform.web.dependencies import get_session, require_permission
 
 router = APIRouter()
 
+
+@router.get("/driver/vehicles")
+def personal_vehicles(
+    account=Depends(require_permission("VEHICLE_MANAGE_SELF", "SELF", roles=("R04",))),
+    session=Depends(get_session),
+):
+    if not account.user_id:
+        raise HTTPException(403, "车主档案未激活")
+    rows = session.execute(text("""
+        SELECT vehicle_id, vehicle_model, battery_capacity_kwh, max_charging_power_kw,
+               supports_fast_charge, status
+        FROM dbo.Vehicle WHERE user_id=:user AND enterprise_id IS NULL
+        ORDER BY created_at DESC, vehicle_id
+    """), {"user": account.user_id}).mappings()
+    return {"items": [dict(row) for row in rows]}
+
 ENGINEER_WORKORDER_SCOPE = """
     w.engineer_staff_id=:staff AND EXISTS (
         SELECT 1 FROM dbo.Alarm a
