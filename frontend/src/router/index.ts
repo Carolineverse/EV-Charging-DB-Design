@@ -74,6 +74,7 @@ const router = createRouter({
         { path: 'notifications', component: () => import('../views/NotificationsView.vue'), meta: { title: '我的通知' } },
         { path: 'devices', component: () => import('../views/BusinessListView.vue'), props: { kind: 'devices' }, meta: { title: '设备信息' } },
         { path: 'devices/:id', component: () => import('../views/DeviceDetailView.vue'), meta: { title: '设备档案', parentPage: 'devices' } },
+        { path: 'asset-changes', component: () => import('../views/AssetChangesView.vue'), meta: { title: '设备变更' } },
         { path: 'wallet', component: () => import('../views/WalletView.vue'), meta: { title: '账户余额' } },
         { path: 'fleet-orders', component: () => import('../views/BusinessListView.vue'), props: { kind: 'fleetOrders' }, meta: { title: '车队订单明细' } },
         { path: 'monthly-bills', component: () => import('../views/BusinessListView.vue'), props: { kind: 'monthlyBills' }, meta: { title: '企业月结账单' } },

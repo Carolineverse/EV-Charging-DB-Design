@@ -19,8 +19,8 @@ _MENU_GROUPS = (
             {"key": "public-stations", "label": "找充电站", "permission": "STATION_VIEW", "roles": ("R04", "R05"), "path": "/stations", "implemented": True},
             {"key": "devices", "label": "设备信息", "permission": "DEVICE_VIEW", "actions": ("DEVICE_MANAGE",), "path": "/devices", "ready_scopes": {"R01": "ALL", "R02": "ASSIGNED", "R03": "ASSIGNED"}},
             {"key": "operators", "label": "运营商管理", "permission": "OPERATOR_MANAGE"},
-            {"key": "device-change-apply", "label": "设备变更申请", "permission": "DEVICE_CHANGE_APPLY", "actions": ("DEVICE_ACCEPTANCE",)},
-            {"key": "device-change-review", "label": "设备变更审批", "permission": "DEVICE_CHANGE_REVIEW"},
+            {"key": "device-change-apply", "label": "设备变更申请", "permission": "DEVICE_CHANGE_APPLY", "actions": ("DEVICE_ACCEPTANCE",), "path": "/asset-changes", "ready_scopes": {"R02": "ASSIGNED"}},
+            {"key": "device-change-review", "label": "设备变更审批", "permission": "DEVICE_CHANGE_REVIEW", "path": "/asset-changes", "ready_scopes": {"R01": "ALL"}},
         ),
     },
     {

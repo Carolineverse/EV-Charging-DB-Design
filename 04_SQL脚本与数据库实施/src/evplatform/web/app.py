@@ -12,6 +12,7 @@ from evplatform.web.marketing_routes import router as marketing_router
 from evplatform.web.checkout_routes import router as checkout_router
 from evplatform.web.repair_parts_routes import router as repair_parts_router
 from evplatform.web.inspection_routes import router as inspection_router
+from evplatform.web.asset_routes import router as asset_router
 from evplatform.web.monitoring_routes import router as monitoring_router
 from evplatform.web.business_routes import router as business_router
 from evplatform.web.charging_routes import router as charging_router
@@ -79,6 +80,7 @@ def create_app(*, session_factory=SessionLocal, auth_secret: str | None = None) 
         app.include_router(checkout_router, prefix=prefix)
         app.include_router(repair_parts_router, prefix=prefix)
         app.include_router(inspection_router, prefix=prefix)
+        app.include_router(asset_router, prefix=prefix)
         app.include_router(monitoring_router, prefix=prefix)
         app.include_router(settlement_detail_router, prefix=prefix)
         app.include_router(settlement_preview_router, prefix=prefix)
