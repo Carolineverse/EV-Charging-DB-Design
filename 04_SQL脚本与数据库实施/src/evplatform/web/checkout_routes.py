@@ -31,9 +31,10 @@ COUPONS = """
       AND EXISTS (SELECT 1 FROM dbo.PromotionStation s
           WHERE s.promotion_id=c.promotion_id AND s.station_id=:station)
       AND (p.member_level_scope='ALL' OR EXISTS (
-          SELECT 1 FROM dbo.UserMemberLevel m JOIN dbo.PromotionMemberLevel r
-            ON r.member_level_id=m.member_level_id
-          WHERE m.user_id=c.user_id AND r.promotion_id=c.promotion_id))
+          SELECT 1 FROM dbo.PromotionMemberLevel r WHERE r.promotion_id=c.promotion_id
+          AND r.member_level_id=COALESCE(
+            (SELECT m.member_level_id FROM dbo.UserMemberLevel m WHERE m.user_id=c.user_id),
+            CASE WHEN p.promotion_type='NEW_USER' THEN 'L01' END)))
       AND NOT EXISTS (SELECT 1 FROM dbo.CouponRedemption r WHERE r.user_coupon_id=c.user_coupon_id)
 """
 

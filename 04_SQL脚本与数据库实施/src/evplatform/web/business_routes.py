@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -26,7 +28,8 @@ def personal_vehicles(
         FROM dbo.Vehicle WHERE user_id=:user AND enterprise_id IS NULL
         ORDER BY created_at DESC, vehicle_id
     """), {"user": account.user_id}).mappings()
-    return {"items": [dict(row) for row in rows]}
+    return {"items": [dict(row) for row in rows],
+            "newcomer_enabled": os.getenv("EV_NEWCOMER_ENABLED") == "1"}
 
 ENGINEER_WORKORDER_SCOPE = """
     w.engineer_staff_id=:staff AND EXISTS (

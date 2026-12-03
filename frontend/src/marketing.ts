@@ -1,6 +1,7 @@
 import { cents } from './money'
 
 export type MarketingDraft = {
+  promotion_type?: 'GENERAL' | 'NEW_USER'
   promotion_name: string; face_value: string; min_spend: string; issue_quantity: number
   issue_start_at: string; issue_end_at: string; valid_start_at: string; valid_end_at: string
   station_ids: string[]; member_level_scope: 'ALL' | 'SPECIFIED'; member_level_ids: string[]; redemption_rule: string
@@ -9,7 +10,7 @@ export type MarketingOptions = { staff: { account_id: string; staff_name: string
 export type MarketingDetail = { title: string; draft: (MarketingDraft & { promotion_type: string; target_audience: string }) | null; content_hash: string; issued_quantity: number; status: string | null; review_result: string | null; pending_review: boolean; submission_id: string | null; history: { action: string; at: string; staff_name: string; result: Record<string, unknown> }[] }
 
 export function emptyMarketingDraft(): MarketingDraft {
-  return { promotion_name: '', face_value: '', min_spend: '0.00', issue_quantity: 100, issue_start_at: '', issue_end_at: '', valid_start_at: '', valid_end_at: '', station_ids: [], member_level_scope: 'ALL', member_level_ids: [], redemption_rule: '' }
+  return { promotion_type: 'GENERAL', promotion_name: '', face_value: '', min_spend: '0.00', issue_quantity: 100, issue_start_at: '', issue_end_at: '', valid_start_at: '', valid_end_at: '', station_ids: [], member_level_scope: 'ALL', member_level_ids: [], redemption_rule: '' }
 }
 
 export function marketingErrors(draft: MarketingDraft, step: number): string[] {

@@ -14,7 +14,7 @@ type IssuePreview = { username: string; already_received: number; remaining: num
 const issuePreview = ref<IssuePreview | null>(null), issuePayload = ref<ReturnType<ReturnType<typeof operationRequests>['body']> | null>(null)
 const editable = computed(() => auth.user?.role_code === 'R03' && auth.hasPermission('PROMOTION_CREATE') && detail.value?.issued_quantity === 0 && (!detail.value.status || ['DRAFT', 'PAUSED'].includes(detail.value.status)))
 const canReview = computed(() => auth.user?.role_code === 'R01' && auth.hasPermission('PROMOTION_REVIEW') && detail.value?.pending_review)
-const canIssue = computed(() => auth.user?.role_code === 'R03' && auth.hasPermission('PROMOTION_ISSUE') && detail.value?.status === 'ACTIVE')
+const canIssue = computed(() => auth.user?.role_code === 'R03' && auth.hasPermission('PROMOTION_ISSUE') && detail.value?.status === 'ACTIVE' && detail.value?.draft?.promotion_type === 'GENERAL')
 let savedForm = '', sequence = 0
 const dirty = computed(() => savedForm !== JSON.stringify(form))
 const issueWindow = computed({ get: () => form.issue_start_at && form.issue_end_at ? [form.issue_start_at, form.issue_end_at] : [], set: (value: string[] | null) => { form.issue_start_at = value?.[0] ?? ''; form.issue_end_at = value?.[1] ?? '' } })
@@ -59,7 +59,7 @@ async function saveDraft(submit = false) {
     if (dirty.value || !detail.value.draft) {
       const saved = await request<{ content_hash: string }>(`/api/service/marketing/activities/${key.value}/save`, { method: 'POST', body: JSON.stringify(requests.body('save', { baseline_hash: contentHash, draft: form })) })
       contentHash = saved.content_hash; detail.value.content_hash = contentHash; savedForm = JSON.stringify(form)
-      detail.value.draft = { ...JSON.parse(JSON.stringify(form)), promotion_type: 'GENERAL', target_audience: form.member_level_scope === 'ALL' ? 'ALL' : 'MEMBER' }
+      detail.value.draft = { ...JSON.parse(JSON.stringify(form)), target_audience: form.member_level_scope === 'ALL' ? 'ALL' : 'MEMBER' }
     }
     if (submit) await request(`/api/service/marketing/activities/${key.value}/submit`, { method: 'POST', body: JSON.stringify(requests.body('submit', { content_hash: contentHash })) })
     requests.clear('save'); requests.clear('submit'); await load(); ElMessage.success(submit ? '已提交审核' : '草稿已保存')
@@ -126,6 +126,7 @@ onMounted(load)
         <h2>{{ steps[step] }}</h2>
         <div v-show="step === 0" class="form-grid">
           <label class="full">活动名称<el-input v-model="form.promotion_name" maxlength="100" placeholder="填写活动名称" :disabled="acting" /></label>
+          <label>活动类型<select v-model="form.promotion_type" :disabled="acting"><option value="GENERAL">普通活动</option><option value="NEW_USER">新人券</option></select></label>
           <label>券面额（元）<el-input v-model="form.face_value" inputmode="decimal" placeholder="0.00" :disabled="acting" /></label><label>服务费使用门槛（元）<el-input v-model="form.min_spend" inputmode="decimal" placeholder="0.00" :disabled="acting" /></label>
           <label class="full">发放时间<el-date-picker v-model="issueWindow" type="datetimerange" value-format="YYYY-MM-DDTHH:mm:ss" range-separator="至" start-placeholder="开始发放" end-placeholder="结束发放" :disabled="acting" /></label>
           <label class="full">使用有效期<el-date-picker v-model="validWindow" type="datetimerange" value-format="YYYY-MM-DDTHH:mm:ss" range-separator="至" start-placeholder="开始使用" end-placeholder="截止使用" :disabled="acting" /></label>

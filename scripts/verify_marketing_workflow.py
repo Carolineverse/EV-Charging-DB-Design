@@ -80,6 +80,7 @@ def verify(c):
             call('POST', f'/admin/marketing/activities/{key}/review', review, 403)
             approved = call('POST', f'/admin/marketing/activities/{key}/review', review, who='demo_admin_r01')
             assert approved['decision'] == 'APPROVED'
+            verify_newcomer(c, call, accounts, assignment, draft)
             assert call('POST', f'/admin/marketing/activities/{key}/review', review, who='demo_admin_r01')['is_idempotent']
             issue = dict(request_id=str(uuid4()), content_hash=content_hash, username='B_DEMO_USER01')
             preview = call('POST', base+'/issue-preview', issue); assert preview['remaining'] == 2 and preview['already_received'] == 0
@@ -126,6 +127,60 @@ def verify(c):
         if previous is None: os.environ.pop('EV_MARKETING_ENABLED', None)
         else: os.environ['EV_MARKETING_ENABLED'] = previous
         if savepoint.is_active: savepoint.rollback()
+
+
+def verify_newcomer(c, call, accounts, assignment, draft):
+    from unittest.mock import patch
+    with patch.dict(os.environ, {"EV_NEWCOMER_ENABLED": "1"}):
+        driver = 'B_DEMO_USER01'
+        admin = 'demo_admin_r01'
+        call('GET', '/admin/newcomer', expected=403, who=driver)
+        call('POST', '/driver/newcomer/claim', expected=409, who=driver)
+        if not c.execute(text("SELECT 1 FROM dbo.SysPermission WHERE permission_code='NEWCOMER_VERIFY'")).first():
+            call('GET', '/admin/newcomer', expected=403, who=admin)
+            sql = (ROOT / 'docs/review/新人资格核验权限_待审批.sql').read_text(encoding='utf-8')
+            execute_batch(c, sql.replace('DECLARE @ExecuteApprovedMigration bit=0;', 'DECLARE @ExecuteApprovedMigration bit=1;'))
+        user = c.execute(text("SELECT user_id FROM dbo.UserProfile WHERE account_id=:id"), {"id": accounts[driver]}).scalar_one()
+        vehicle = "VT" + uuid4().hex[:18]
+        c.execute(text("""
+            INSERT dbo.Vehicle(vehicle_id,user_id,plate_ciphertext,plate_hash,vehicle_model,battery_capacity_kwh,max_charging_power_kw)
+            VALUES(:vehicle,:user,0x0102,:hash,N'资格核验测试车辆',50,120)
+        """), {"vehicle": vehicle, "user": user, "hash": uuid4().hex * 2})
+        fields = dict(vehicle_id=vehicle, identity_ref='TEST-ID01', vehicle_ref='TEST-CAR01')
+        call('POST', '/driver/newcomer', {**fields, 'vehicle_id': 'MISSING'}, 404, driver)
+        application = call('POST', '/driver/newcomer', fields, who=driver)
+        assert call('POST', '/driver/newcomer', fields, who=driver) == application
+        assert any(row['submission_id'] == application['submission_id'] for row in call('GET', '/admin/newcomer', who=admin)['items'])
+        decision = {**application, 'identity': 'APPROVED', 'vehicle': 'REJECTED', 'note': '车辆材料待补'}
+        call('POST', '/admin/newcomer', decision, who=admin)
+        call('POST', '/driver/newcomer/claim', expected=409, who=driver)
+        application = call('POST', '/driver/newcomer', {**fields, 'vehicle_ref': 'TEST-CAR02'}, who=driver)
+        call('POST', '/admin/newcomer', {**decision, **application, 'vehicle': 'APPROVED'}, who=admin)
+        assert call('GET', '/driver/newcomer', who=driver)['eligible']
+        created = []
+        for index in range(2):
+            task = call('POST', '/admin/marketing/tasks', {**assignment, 'request_id': str(uuid4())}, who=admin)
+            key = task['promotion_id']
+            base = f'/service/marketing/activities/{key}'
+            initial = call('GET', f'/marketing/activities/{key}')
+            saved = call('POST', base+'/save', dict(request_id=str(uuid4()), baseline_hash=initial['content_hash'],
+                         draft={**draft, 'promotion_type': 'NEW_USER', 'promotion_name': f'新人试用券{index}'}))
+            submitted = dict(request_id=str(uuid4()), content_hash=saved['content_hash'])
+            call('POST', base+'/submit', submitted)
+            call('POST', f'/admin/marketing/activities/{key}/review', dict(
+                request_id=str(uuid4()), submission_id=submitted['request_id'], content_hash=saved['content_hash'],
+                decision='APPROVED', opinion='验收新人券'), who=admin)
+            call('POST', base+'/issue-preview', dict(request_id=str(uuid4()), content_hash=saved['content_hash'], username=driver), 409)
+            created.append(key)
+        coupons = call('POST', '/driver/newcomer/claim', who=driver)['received']
+        assert len(coupons) == 2 and len(set(coupons)) == 2
+        assert not call('POST', '/driver/newcomer/claim', who=driver)['received']
+        for coupon, key in zip(coupons, sorted(created)):
+            assert call('GET', '/driver/coupons/'+coupon, who=driver)['coupon']['promotion_id'] == key
+        c.execute(text("UPDATE dbo.Vehicle SET status='INACTIVE' WHERE vehicle_id=:id"), {"id": vehicle})
+        assert not call('GET', '/driver/newcomer', who=driver)['eligible']
+        call('POST', '/driver/newcomer/claim', expected=409, who=driver)
+        print('PASS newcomer: independent review, resubmission, multi-activity bundle, owner visibility, no duplicate')
 
 
 def run():

@@ -108,6 +108,7 @@ def local_time(value):
 
 
 class Draft(Input):
+    promotion_type: Literal['GENERAL', 'NEW_USER'] = 'GENERAL'
     promotion_name: str = Field(min_length=1, max_length=100)
     face_value: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     min_spend: Decimal = Field(ge=0, max_digits=10, decimal_places=2)
@@ -196,6 +197,8 @@ def snapshot(session, key):
 
 def scope_errors(session, body, now):
     errors = []
+    if body.promotion_type == 'NEW_USER' and os.getenv('EV_NEWCOMER_ENABLED') != '1':
+        errors.append('新人券办理尚未开放')
     if body.issue_end_at <= now or body.valid_end_at <= now:
         errors.append('发放或使用窗口已经结束，请调整日期')
     for key in body.station_ids:
@@ -208,7 +211,7 @@ def scope_errors(session, body, now):
 
 
 def as_draft(payload):
-    return Draft.model_validate({k: v for k, v in payload.items() if k not in ('promotion_type', 'target_audience')})
+    return Draft.model_validate({k: v for k, v in payload.items() if k != 'target_audience'})
 
 
 def pending_submission(session, key, snap):
@@ -350,7 +353,7 @@ def save(key: str, body: Save, account=Depends(current_account), session=Depends
     errors = scope_errors(session, body.draft, now)
     if errors: raise HTTPException(422, '；'.join(errors))
     args = body.draft.model_dump(exclude={'station_ids', 'member_level_ids'})
-    args.update(key=key, promotion_type='GENERAL', target_audience='ALL' if body.draft.member_level_scope == 'ALL' else 'MEMBER', now=now)
+    args.update(key=key, target_audience='ALL' if body.draft.member_level_scope == 'ALL' else 'MEMBER', now=now)
     if snap['draft'] is None:
         session.execute(text('INSERT dbo.Promotion(promotion_id,' + ','.join(CONTENT) + ') VALUES(:key,' + ','.join(':'+k for k in CONTENT) + ')'), args)
     else:
@@ -416,6 +419,8 @@ def issuance_check(session, key, body, now):
     snap = snapshot(session, key)
     if not snap['draft'] or snap['hash'] != body.content_hash: raise HTTPException(409, '活动已变化，请刷新再发券')
     row = snap['row']
+    if row['promotion_type'] != 'GENERAL':
+        raise HTTPException(409, '新人券由通过资格核验的车主本人领取')
     if row['status'] != 'ACTIVE' or row['review_result'] != 'APPROVED' or not approved_content(session, key, snap) or not row['issue_start_at'] <= now <= row['issue_end_at'] or now > row['valid_end_at']:
         raise HTTPException(409, '活动未启用、已暂停或不在发放时间内')
     errors = scope_errors(session, as_draft(snap['draft']), now)

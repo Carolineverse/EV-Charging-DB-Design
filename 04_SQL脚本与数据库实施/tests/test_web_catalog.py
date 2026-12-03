@@ -66,7 +66,10 @@ def test_catalog_covers_the_real_permission_dictionary():
     coupon = (Path(__file__).parents[2] / 'docs' / 'review' / '车主本人优惠券查看权限_待审批.sql').read_text(encoding='utf-8')
     coupon_codes = set(re.findall(r"\('([A-Z_]+)',N'", coupon.split('INSERT dbo.SysPermission(',1)[1].split('INSERT dbo.RolePermission',1)[0]))
     assert coupon_codes == {'COUPON_VIEW_SELF'}
-    assert catalog_codes == seed_codes() | added_codes | invitation_codes | review_codes | receipt_codes | coupon_codes | {'ALARM_VERIFICATION_REVIEW'}
+    newcomer_sql = (Path(__file__).parents[2] / 'docs' / 'review' / '新人资格核验权限_待审批.sql').read_text(encoding='utf-8')
+    newcomer_codes = set(re.findall(r"VALUES\('([A-Z_]+)',N'", newcomer_sql))
+    assert newcomer_codes == {'NEWCOMER_VERIFY'}
+    assert catalog_codes == seed_codes() | added_codes | invitation_codes | review_codes | receipt_codes | coupon_codes | newcomer_codes | {'ALARM_VERIFICATION_REVIEW'}
 
 
 def test_coupon_navigation_does_not_expand_wallet_or_other_role_access():

@@ -12,6 +12,7 @@ type Vehicle = {
 }
 
 const vehicles = ref<Vehicle[]>([])
+const newcomerEnabled = ref(false)
 const busy = ref(false)
 const error = ref('')
 
@@ -20,8 +21,9 @@ async function load() {
   busy.value = true
   error.value = ''
   try {
-    const result = await request<{items: Vehicle[]}>('/api/driver/vehicles')
+    const result = await request<{items: Vehicle[]; newcomer_enabled: boolean}>('/api/driver/vehicles')
     vehicles.value = result.items
+    newcomerEnabled.value = result.newcomer_enabled
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : '车辆加载失败'
   } finally {
@@ -36,6 +38,7 @@ onMounted(load)
   <section class="panel" v-loading="busy">
     <div class="panel-heading">
       <h1>我的车辆</h1>
+      <RouterLink v-if="newcomerEnabled" to="/driver/newcomer">新人券包</RouterLink>
       <el-button :disabled="busy" @click="load">刷新</el-button>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
