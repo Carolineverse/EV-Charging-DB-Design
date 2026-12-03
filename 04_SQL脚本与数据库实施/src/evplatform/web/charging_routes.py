@@ -58,11 +58,18 @@ def start(body:StartRequest,account=Depends(require_permission("CHARGING_START",
 @router.get("/charging")
 def recent(account=Depends(require_permission("CHARGING_PROGRESS_VIEW","SELF",roles=("R04",))),session=Depends(get_session)):
     rows=session.execute(text("""
-        SELECT TOP(20) CONVERT(varchar(20),order_id) order_id,gun_id,status,start_time,energy_kwh
-        FROM dbo.ChargingOrder WHERE user_id=:user AND order_type='PERSONAL' AND gun_id LIKE 'QH_SIM[_]%'
-        ORDER BY order_id DESC
+        SELECT TOP(20) CONVERT(varchar(20),o.order_id) order_id,o.gun_id,o.status,o.start_time,o.energy_kwh,
+               o.priced_at,o.device_released_at,
+               CASE WHEN o.status='PENDING_PAYMENT' AND o.priced_at IS NULL AND o.end_time IS NOT NULL
+                 AND o.device_released_at IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM dbo.OperationLog l WHERE l.object_type='ChargingOrder'
+                   AND l.object_id=CONVERT(varchar(50),o.order_id) AND l.action_code='CHECKOUT_REQUIRED'
+                 ) THEN 1 ELSE 0 END checkout_required
+        FROM dbo.ChargingOrder o WHERE o.user_id=:user AND o.order_type='PERSONAL' AND o.gun_id LIKE 'QH_SIM[_]%'
+        ORDER BY CASE WHEN o.status IN ('CREATED','CHARGING','PENDING_PAYMENT')
+          OR (o.status='ABNORMAL' AND o.device_released_at IS NULL) THEN 0 ELSE 1 END, o.order_id DESC
     """),{"user":account.user_id}).mappings().all()
-    return {"items":[dict(r) for r in rows]}
+    return {"items":[{**dict(r), "gun_label":charging.device_label(r["gun_id"])} for r in rows]}
 
 
 @router.get("/charging/{order_id}")

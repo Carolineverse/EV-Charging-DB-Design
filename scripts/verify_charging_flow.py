@@ -175,6 +175,10 @@ with scenario() as (connection, factory, client, headers):
     poll_once(factory, now=BASE+timedelta(seconds=181))
     poll_once(factory, now=BASE+timedelta(seconds=182))
     assert client.get(f"/api/charging/{order_id}", headers=owner).json()["stage"] == "CHECKOUT"
+    recent = client.get("/api/charging", headers=owner).json()["items"]
+    assert recent[0]["order_id"] == order_id and recent[0]["checkout_required"] == 1
+    assert recent[0]["device_released_at"] and recent[0]["gun_label"]
+    assert all(row["order_id"] != order_id for row in client.get("/api/charging", headers=other).json()["items"])
     path = f"/api/orders/{order_id}/checkout"
     assert client.get(path, headers=other).status_code == 404
     promo = "TC" + uuid4().hex[:18]
