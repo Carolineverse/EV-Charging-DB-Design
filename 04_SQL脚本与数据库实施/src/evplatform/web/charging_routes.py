@@ -1,6 +1,7 @@
 from dataclasses import asdict
 from decimal import Decimal
 from uuid import UUID
+import os
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -18,6 +19,7 @@ class StartRequest(BaseModel):
     gun_id: str = Field(min_length=1,max_length=20)
     request_id: UUID
     rule_version_id: str = Field(pattern=r"^\d+$",max_length=19)
+    coupon_checkout: bool = False
 
 
 class PaymentRequest(BaseModel):
@@ -45,12 +47,12 @@ def available(account=Depends(require_permission("CHARGING_START","SELF",roles=(
         guns.append({**dict(row),"label":charging.device_label(row["gun_id"]),
                      "station_name":charging.station_label(row["station_id"],row["station_name"]),
                      "tariffs":[dict(r) for r in tariffs]})
-    return {"guns":guns}
+    return {"guns":guns,"coupon_checkout_enabled":os.getenv('EV_COUPON_CHECKOUT_ENABLED')=='1' and account.scope_for('COUPON_VIEW_SELF')=='SELF'}
 
 
 @router.post("/charging",status_code=202)
 def start(body:StartRequest,account=Depends(require_permission("CHARGING_START","SELF",roles=("R04",))),session=Depends(get_session)):
-    order_id=charging.request_start(session,account,body.gun_id,body.request_id,body.rule_version_id)
+    order_id=charging.request_start(session,account,body.gun_id,body.request_id,body.rule_version_id,body.coupon_checkout)
     session.commit()
     return {"order_id":order_id,"accepted":True}
 
@@ -69,7 +71,7 @@ def recent(account=Depends(require_permission("CHARGING_PROGRESS_VIEW","SELF",ro
 def progress(order_id:int,account=Depends(require_permission("CHARGING_PROGRESS_VIEW","SELF",roles=("R04",))),session=Depends(get_session)):
     order=session.execute(text("""
         SELECT CONVERT(varchar(20),order_id) order_id,gun_id,status,start_time,end_time,energy_kwh,
-               gross_amount,discount_amount,paid_amount,priced_at,device_released_at FROM dbo.ChargingOrder
+               gross_amount,discount_amount,gross_amount-discount_amount payable_amount,paid_amount,priced_at,device_released_at FROM dbo.ChargingOrder
         WHERE order_id=:id AND user_id=:user AND order_type='PERSONAL' AND gun_id LIKE 'QH_SIM[_]%'
     """),{"id":order_id,"user":account.user_id}).mappings().one_or_none()
     if order is None: raise HTTPException(404,"订单不存在或不属于当前车主")
@@ -81,7 +83,8 @@ def progress(order_id:int,account=Depends(require_permission("CHARGING_PROGRESS_
         SELECT command_type,status,created_at,deadline_at,last_attempt_at,confirmed_at,last_error
         FROM dbo.OrderCommand WHERE order_id=:id ORDER BY command_id
     """),{"id":order_id}).mappings().all()
-    return {"order":{**{k:str(v) if isinstance(v,Decimal) else v for k,v in order.items()},"gun_label":charging.device_label(order["gun_id"])},
+    from evplatform.device_service import awaits_coupon_checkout
+    return {"coupon_checkout":awaits_coupon_checkout(session,order_id),"order":{**{k:str(v) if isinstance(v,Decimal) else v for k,v in order.items()},"gun_label":charging.device_label(order["gun_id"])},
             "samples":[{k:str(v) if isinstance(v,Decimal) else v for k,v in r.items()} for r in rows],
             "commands":[dict(c) for c in commands],"stage":charging.progress_stage(order,commands),
             "server_time":charging.server_time(session)}

@@ -26,6 +26,7 @@ const router = createRouter({
       path: '/:portal(admin|engineer|service|driver|enterprise|staff|personal)',
       component: () => import('../layouts/AppLayout.vue'),
       children: [
+        {path:'charging/:id(\\d+)/checkout',component:()=>import('../views/CouponCheckoutView.vue'),meta:{title:'确认优惠结算',parentPage:'charging/current'}},
         {path:'marketing-tasks',component:()=>import('../views/MarketingView.vue'),meta:{title:'营销任务分派'}},
         {path:'marketing-activities',component:()=>import('../views/MarketingView.vue'),meta:{title:'营销活动'}},
         {path:'marketing-issuance',component:()=>import('../views/MarketingView.vue'),meta:{title:'定向发券'}},

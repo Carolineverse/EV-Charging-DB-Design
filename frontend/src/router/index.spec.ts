@@ -97,6 +97,15 @@ describe('application entry routing', () => {
     }
     expect(router.resolve('/missing-page').matched[0]?.redirect).toBe('/404')
   })
+  it('binds coupon checkout to the existing charging progress entry', () => {
+    expect(router.resolve('/driver/charging/123/checkout').meta.parentPage).toBe('charging/current')
+  })
+  it('does not expose charging checkout through coupon or wallet navigation alone', async () => {
+    auth.token='test-token';auth.user={role_code:'R04'}
+    auth.groups=[{group:'我的账户',items:[{path:'/driver/wallet'},{path:'/driver/coupons'}]}]
+    await router.push('/driver/charging/123/checkout')
+    expect(router.currentRoute.value.path).toBe('/403')
+  })
 
   it('takes a signed-out visitor from root to login', async () => {
     await router.push('/')

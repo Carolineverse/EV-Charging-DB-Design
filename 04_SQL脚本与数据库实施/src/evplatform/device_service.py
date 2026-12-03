@@ -201,14 +201,11 @@ def pricing_versions(session, order):
     return tuple(result)
 
 
-def price_completed(session, order_id):
-    order = lock_order(session, order_id)
-    if order["status"] != "PENDING_PAYMENT" or order["priced_at"] is not None:
-        return
+def completed_preview(session, order):
     samples = session.execute(text("""
         SELECT * FROM dbo.ChargingMeterSample WITH (HOLDLOCK)
         WHERE order_id=:id AND validation_status='VALID' ORDER BY collected_at,sample_id
-    """), {"id": order_id}).mappings().all()
+    """), {"id": order['order_id']}).mappings().all()
     energy = confirmed_meter_energy(order, samples)
     try:
         calculated = preview(start=order["start_time"], end=order["end_time"], energy=energy,
@@ -216,6 +213,21 @@ def price_completed(session, order_id):
                              startup_version_id=order["startup_rule_version_id"])
     except SegmentError as exc:
         raise DeviceDataError(str(exc)) from exc
+    return calculated
+
+
+def awaits_coupon_checkout(session, order_id):
+    return session.execute(text("""SELECT 1 FROM dbo.OperationLog WHERE object_type='ChargingOrder' AND object_id=:id
+        AND action_code='CHARGING_START_REQUEST' AND JSON_VALUE(after_data,'$.coupon_checkout')='true'"""), {'id': str(order_id)}).first() is not None
+
+
+def price_completed(session, order_id, *, checkout=False, discount_amount=Decimal('0.00')):
+    order = lock_order(session, order_id)
+    if order['status'] != 'PENDING_PAYMENT' or order['priced_at'] is not None:
+        return
+    if awaits_coupon_checkout(session, order_id) and not checkout:
+        return
+    calculated = completed_preview(session, order)
     expected = [(s.rule_id, s.start, s.end, s.energy, s.free_service) for s in calculated.segments]
     existing = session.execute(text("""
         SELECT billing_rule_id,segment_start,segment_end,segment_energy_kwh,free_service_fee
@@ -230,11 +242,12 @@ def price_completed(session, order_id):
                 INSERT dbo.OrderFeeDetail(order_id,billing_rule_id,segment_start,segment_end,segment_energy_kwh,free_service_fee)
                 VALUES(:id,:rule,:begin,:end,:energy,:free)
             """), {"id": order_id, "rule": rule, "begin": begin, "end": end, "energy": allocated, "free": free})
-    priced = price_order(session, order_id=order_id)
+    priced = price_order(session, order_id=order_id, discount_amount=discount_amount)
     if (priced.electricity_base, priced.service_base, priced.free_service_fee, priced.minimum_adjustment, priced.payable_amount) != (
-            calculated.electricity, calculated.service, calculated.free_service, calculated.minimum_adjustment, calculated.payable):
+            calculated.electricity, calculated.service, calculated.free_service, calculated.minimum_adjustment, calculated.payable-discount_amount):
         raise DeviceDataError("数据库核价与分段计算结果不一致，本次核价须回滚")
     log_operation(session, "B", "ChargingOrder", order_id, "CHARGING_PRICED", actor_type="SYSTEM")
+    return priced
 
 
 def poll_once(factory=SessionLocal, *, now=None):

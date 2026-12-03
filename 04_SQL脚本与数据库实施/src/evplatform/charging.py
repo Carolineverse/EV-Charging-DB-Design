@@ -93,7 +93,7 @@ def enqueue(session, order_id, kind, at):
     """), {"id": order_id, "kind": kind, "at": at})
 
 
-def request_start(session, account, gun_id, request_id, rule_version_id):
+def request_start(session, account, gun_id, request_id, rule_version_id, coupon_checkout=False):
     require_local_device(session)
     if not account.user_id or not is_connected_gun(gun_id):
         raise HTTPException(409, "该充电枪尚未接入远程充电服务")
@@ -111,10 +111,12 @@ def request_start(session, account, gun_id, request_id, rule_version_id):
     """), {"actor": account.account_id, "key": str(request_id)}).mappings().first()
     if prior:
         receipt = json.loads(prior["after_data"])
-        if receipt["gun_id"] != gun_id or receipt["rule_version_id"] != str(rule_version_id):
+        if receipt["gun_id"] != gun_id or receipt["rule_version_id"] != str(rule_version_id) or bool(receipt.get('coupon_checkout')) != coupon_checkout:
             raise HTTPException(409, "请求编号已用于不同的充电参数")
         return prior["object_id"]
     check_gun(session, gun_id)
+    if coupon_checkout and (os.getenv('EV_COUPON_CHECKOUT_ENABLED') != '1' or account.scope_for('COUPON_VIEW_SELF') != 'SELF'):
+        raise HTTPException(403, '优惠结算尚未开放或没有本人券包权限')
     at = server_time(session)
     version = active_version(session, gun_id, at)
     if str(version["rule_version_id"]) != str(rule_version_id):
@@ -127,7 +129,7 @@ def request_start(session, account, gun_id, request_id, rule_version_id):
     enqueue(session, order_id, "START", at)
     set_occupancy(session, gun_id, True, at)
     log_operation(session, "B", "ChargingOrder", order_id, "CHARGING_START_REQUEST", actor_account_id=account.account_id,
-                  after_data=json.dumps({"request_id": str(request_id), "gun_id": gun_id, "rule_version_id": str(rule_version_id)}))
+                  after_data=json.dumps({"request_id": str(request_id), "gun_id": gun_id, "rule_version_id": str(rule_version_id), "coupon_checkout": coupon_checkout}))
     session.flush()
     return str(order_id)
 

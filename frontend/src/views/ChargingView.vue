@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { ElMessageBox, ElCheckbox } from 'element-plus'
 import { request } from '../api'
 import { displayCell } from '../status'
 import { useAuthStore } from '../stores/auth'
 import { stageCopy, durationText } from '../charging'
+import { walletMoney } from '../wallet'
 
 type Gun = { gun_id:string; label:string; status:string; station_name:string; max_output_power_kw:string; minimum_amount:string; free_minutes:number; rule_version_id:string; tariffs:Record<string,string>[] }
 type Progress = {
-  order:{order_id:string; gun_id:string; gun_label:string; status:string; energy_kwh:string; gross_amount:string; start_time:string|null; end_time:string|null; priced_at:string|null}
+  coupon_checkout:boolean
+  order:{order_id:string; gun_id:string; gun_label:string; status:string; energy_kwh:string; gross_amount:string; payable_amount:string; start_time:string|null; end_time:string|null; priced_at:string|null}
   samples:{sample_id:string; collected_at:string; cumulative_kwh:string; sample_type:string}[]
   commands:{command_type:string; status:string; last_error:string|null}[]
   stage:string; server_time:string
@@ -22,26 +24,28 @@ const busy = ref(false)
 const loading = ref(false)
 const guns = ref<Gun[]>([])
 const selected = ref('')
+const couponEnabled = ref(false), couponCheckout = ref(false)
 const offer = computed(() => guns.value.find(gun => gun.gun_id === selected.value))
 const startKey = ref(crypto.randomUUID())
 const progress = ref<Progress|null>(null)
 const recent = ref<{order_id:string;gun_id:string;status:string}[]>([])
 const isStart = computed(() => route.path.endsWith('/start'))
-const copy = computed(() => stageCopy(progress.value?.stage ?? 'STARTING'))
+const copy = computed(() => progress.value?.coupon_checkout && progress.value.stage === 'PRICING' ? {title:'充电已结束，待确认优惠结算',description:'设备已确认停止。请核对费用并选择优惠券。'} : stageCopy(progress.value?.stage ?? 'STARTING'))
 const duration = computed(() => durationText(progress.value?.order.start_time, progress.value?.order.end_time ?? progress.value?.server_time))
 const deviceError = computed(() => [...(progress.value?.commands ?? [])].reverse().find(command => command.status === 'FAILED')?.last_error)
 const canStop = computed(() => progress.value && ['CHARGING','ATTENTION'].includes(progress.value.stage) && !!progress.value.order.start_time && !progress.value.order.end_time && auth.hasPermission('CHARGING_STOP'))
 let timer:ReturnType<typeof setTimeout>|undefined
 let disposed = false
-watch(() => [selected.value, offer.value?.rule_version_id], () => { startKey.value = crypto.randomUUID() })
+watch(() => [selected.value, offer.value?.rule_version_id, couponCheckout.value], () => { startKey.value = crypto.randomUUID() })
 
 async function load(initial = false) {
   if (busy.value || loading.value) return
   loading.value = true
   try {
     if (isStart.value) {
-      const data = await request<{guns:Gun[]}>('/api/charging/available')
+      const data = await request<{guns:Gun[];coupon_checkout_enabled:boolean}>('/api/charging/available')
       guns.value = data.guns
+      couponEnabled.value = data.coupon_checkout_enabled
       if (!selected.value) selected.value = data.guns.find(gun => gun.gun_id === route.query.gun)?.gun_id
         ?? data.guns.find(gun => gun.status === 'IDLE')?.gun_id ?? ''
     } else if (route.params.id === 'current') {
@@ -67,7 +71,7 @@ async function start() {
   busy.value = true
   error.value = ''
   try {
-    const result = await request<{order_id:string}>('/api/charging', {method:'POST',body:JSON.stringify({gun_id:gun.gun_id,request_id:startKey.value,rule_version_id:gun.rule_version_id})})
+    const result = await request<{order_id:string}>('/api/charging', {method:'POST',body:JSON.stringify({gun_id:gun.gun_id,request_id:startKey.value,rule_version_id:gun.rule_version_id,coupon_checkout:couponEnabled.value && couponCheckout.value})})
     await router.push(`/driver/charging/${result.order_id}`)
   } catch (reason) { error.value = reason instanceof Error ? reason.message : '启动请求失败，请重试' }
   finally { busy.value = false }
@@ -101,6 +105,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer) })
         <section class="panel charge-price"><p class="section-kicker">02 / 确认价格</p><h2>分时计费，明白充电</h2>
           <template v-if="offer"><p>{{ offer.station_name }} · {{ offer.label }}</p><el-table :data="offer.tariffs"><el-table-column prop="period_type" label="时段" width="65"/><el-table-column label="时间" min-width="135"><template #default="{row}">{{ row.period_start_time.slice(0,5) }}–{{ row.period_end_time.slice(0,5) }}</template></el-table-column><el-table-column prop="electricity_price" label="电价"/><el-table-column prop="service_price" label="服务费"/></el-table>
             <p class="charge-price-note">电价及服务费单位为元/kWh，按充电期间各时段生效的价格分段计算。<br>起步金额 <strong>{{ offer.minimum_amount }} 元</strong>，免费服务时长 <strong>{{ offer.free_minutes }} 分钟</strong>，两项均沿用启动时确认的规则。</p>
+            <div v-if="couponEnabled" class="coupon-choice"><el-checkbox v-model="couponCheckout" :disabled="busy">结束后选择优惠券</el-checkbox></div>
             <el-button type="primary" size="large" :loading="busy" :disabled="offer.status !== 'IDLE' || loading" @click="start">确认价格并开始充电</el-button>
           </template><el-empty v-else description="请先选择充电枪" />
         </section>
@@ -110,8 +115,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer) })
       <section class="panel charge-session"><div class="panel-heading"><span>{{ progress.order.gun_label }}</span><span class="muted">订单 {{ progress.order.order_id }}</span></div>
         <div class="charge-state" :class="`stage-${progress.stage.toLowerCase()}`"><span class="charge-state-dot"/><span>{{ copy.title }}</span></div><p class="charge-state-copy">{{ copy.description }}</p>
         <el-alert v-if="deviceError && progress.stage === 'ATTENTION'" :title="deviceError" type="warning" :closable="false" show-icon />
-        <div class="charge-stats"><article><strong>{{ progress.order.energy_kwh }}<small> kWh</small></strong><span>已充电量</span></article><article><strong>{{ duration }}</strong><span>充电时长</span></article><article><strong>{{ progress.order.priced_at ? Number(progress.order.gross_amount).toFixed(2) : '—' }}<small v-if="progress.order.priced_at"> 元</small></strong><span>{{ progress.order.priced_at ? '账单金额' : '结束后核定费用' }}</span></article></div>
-        <div class="charge-actions"><el-button v-if="canStop" type="primary" size="large" :loading="busy" @click="stop">{{ progress.stage === 'ATTENTION' ? '重试停止充电' : '结束充电' }}</el-button><router-link v-if="['PAYABLE','PAID'].includes(progress.stage)" :to="`/driver/orders/${progress.order.order_id}`" class="charge-pay">{{ progress.stage === 'PAID' ? '查看已支付账单' : '查看账单并支付' }} →</router-link><el-button :disabled="loading || busy" @click="load()">刷新状态</el-button></div>
+        <div class="charge-stats"><article><strong>{{ progress.order.energy_kwh }}<small> kWh</small></strong><span>已充电量</span></article><article><strong>{{ duration }}</strong><span>充电时长</span></article><article><strong>{{ progress.order.priced_at ? walletMoney(progress.order.payable_amount) : '—' }}<small v-if="progress.order.priced_at"> 元</small></strong><span>{{ progress.order.priced_at ? '应付金额' : '结束后核定费用' }}</span></article></div>
+        <div class="charge-actions"><el-button v-if="canStop" type="primary" size="large" :loading="busy" @click="stop">{{ progress.stage === 'ATTENTION' ? '重试停止充电' : '结束充电' }}</el-button><router-link v-if="progress.coupon_checkout && progress.stage==='PRICING' && auth.hasPermission('PAYMENT_EXECUTE')" :to="`/driver/charging/${progress.order.order_id}/checkout`" class="charge-pay">核对优惠并结算 →</router-link><router-link v-if="['PAYABLE','PAID'].includes(progress.stage)" :to="`/driver/orders/${progress.order.order_id}`" class="charge-pay">{{ progress.stage === 'PAID' ? '查看已支付账单' : '查看账单并支付' }} →</router-link><el-button :disabled="loading || busy" @click="load()">刷新状态</el-button></div>
         <p class="muted">{{ progress.samples.length ? `最近计量时间 ${progress.samples.at(-1)?.collected_at.replace('T',' ')}` : '正在等待设备首条计量数据' }}</p>
       </section>
       <section class="panel charge-events"><h3>充电记录</h3><div class="charge-command" v-for="command in progress.commands" :key="command.command_type"><span>{{ command.command_type === 'START' ? '启动指令' : '停止指令' }}</span><strong>{{ ({PENDING:'等待下发',SENT:'已下发，等待设备确认',CONFIRMED:'设备已确认',FAILED:'处理异常'} as Record<string,string>)[command.status] }}</strong></div>
