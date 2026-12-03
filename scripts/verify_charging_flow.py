@@ -225,10 +225,21 @@ with scenario() as (connection, factory, client, headers):
     assert client.post(path, headers=owner, json={"coupon_id": None, "expected_payable": quote["gross"]}).status_code == 409
     applied = connection.execute(text("SELECT redeemed_amount FROM dbo.CouponRedemption WHERE order_id=:id"), {"id": order_id}).scalar_one()
     assert applied > 0 and Decimal(payload["expected_payable"]) >= Decimal(quote["electricity"])
+    failed = client.post(f"/api/orders/{order_id}/payments", headers=owner,
+                         json={"amount": str(Decimal(payload["expected_payable"]) + 1), "request_id": str(uuid4())})
+    assert failed.status_code == 409
+    assert client.get(f"/api/charging/{order_id}", headers=owner).json()["stage"] == "PAYABLE"
     paid = client.post(f"/api/orders/{order_id}/payments", headers=owner,
                        json={"amount": payload["expected_payable"], "request_id": str(uuid4())})
     assert paid.status_code == 200, paid.text
     assert client.get(f"/api/charging/{order_id}", headers=owner).json()["stage"] == "PAID"
+    from evplatform.payments import request_refund, complete_refund
+    with factory() as session, session.begin():
+        refund = request_refund(session, payment_id=int(paid.json()["payment_id"]),
+                                refund_no=str(uuid4()), refund_amount=Decimal(payload["expected_payable"]))
+        complete_refund(session, refund_id=refund.refund_id, final_status="SUCCESS")
+    assert connection.execute(text("SELECT status FROM dbo.UserCoupon WHERE user_coupon_id=:id"), {"id": key}).scalar_one() == "USED"
+    assert connection.execute(text("SELECT redeemed_amount FROM dbo.CouponRedemption WHERE order_id=:id"), {"id": order_id}).scalar_one() == applied
     print("PASS coupon preview, paused activity, zero and threshold rejection, rollback, one redemption and wallet payment")
     next_order, _ = start(client, owner, at=BASE+timedelta(seconds=240))
     poll_once(factory, now=BASE+timedelta(seconds=241))
